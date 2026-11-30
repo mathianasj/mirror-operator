@@ -645,10 +645,10 @@ func (r *CollectionPipelineReconciler) ensureConfigMap(ctx context.Context, pipe
 		log.FromContext(ctx).Error(err, "failed to inject RHCOS server image, continuing without it")
 	}
 
-	// Inject architectures into platform config if not already specified.
+	// Inject architectures into platform config from spec.Architectures.
 	// The local OSUS graph only indexes by concrete arch (e.g. amd64), not "multi".
 	// oc-mirror defaults to arch=multi when unset, returning 0 results from local OSUS.
-	enrichedConfig = injectDefaultArchitecture(enrichedConfig)
+	enrichedConfig = injectArchitectures(enrichedConfig, pipeline.Spec.Architectures)
 
 	existing := &corev1.ConfigMap{}
 	err = r.Get(ctx, types.NamespacedName{Namespace: pipeline.Namespace, Name: name}, existing)
@@ -1362,7 +1362,12 @@ func (r *CollectionPipelineReconciler) extractOCPVersion(configYAML string) stri
 	return "latest"
 }
 
-func injectDefaultArchitecture(configYAML string) string {
+// injectArchitectures sets platform.architectures in the ImageSetConfiguration YAML.
+// When architectures is non-empty it is used as-is (spec.Architectures is authoritative).
+// When empty, any existing YAML architectures are preserved; if none are present the
+// function falls back to ["amd64"] to satisfy the local OSUS graph (which only indexes
+// by concrete arch, not "multi").
+func injectArchitectures(configYAML string, architectures []string) string {
 	var imageSetConfig map[string]interface{}
 	if err := yaml.Unmarshal([]byte(configYAML), &imageSetConfig); err != nil {
 		return configYAML
@@ -1375,10 +1380,11 @@ func injectDefaultArchitecture(configYAML string) string {
 	if !ok {
 		return configYAML
 	}
-	if _, exists := platform["architectures"]; exists {
-		return configYAML
+	if len(architectures) > 0 {
+		platform["architectures"] = architectures
+	} else if _, exists := platform["architectures"]; !exists {
+		platform["architectures"] = []string{"amd64"}
 	}
-	platform["architectures"] = []string{"amd64"}
 	out, err := yaml.Marshal(imageSetConfig)
 	if err != nil {
 		return configYAML

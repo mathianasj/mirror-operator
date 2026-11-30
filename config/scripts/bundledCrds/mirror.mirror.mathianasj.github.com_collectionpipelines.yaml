@@ -39,6 +39,13 @@ spec:
             type: object
           spec:
             properties:
+              architectures:
+                description: |-
+                  Architectures lists the CPU architectures to include in the ImageSetConfiguration.
+                  Defaults to ["amd64"] when unset, matching the OSUS graph's concrete-arch indexing.
+                items:
+                  type: string
+                type: array
               baseVersion:
                 type: string
               imageSetConfig:
