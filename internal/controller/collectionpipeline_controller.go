@@ -746,6 +746,7 @@ func (r *CollectionPipelineReconciler) ensurePVC(ctx context.Context, pipeline *
 				AccessModes: []corev1.PersistentVolumeAccessMode{
 					corev1.ReadWriteOnce,
 				},
+				StorageClassName: pipeline.Spec.StorageClass,
 				Resources: corev1.VolumeResourceRequirements{
 					Requests: corev1.ResourceList{
 						corev1.ResourceStorage: getStorageSize(pipeline),

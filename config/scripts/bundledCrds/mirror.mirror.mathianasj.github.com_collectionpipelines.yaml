@@ -129,45 +129,10 @@ spec:
                     type: object
                     x-kubernetes-map-type: atomic
                 type: object
-              storage:
-                properties:
-                  output:
-                    properties:
-                      filename:
-                        type: string
-                      pvc:
-                        type: string
-                      s3:
-                        properties:
-                          bucket:
-                            type: string
-                          endpoint:
-                            type: string
-                          region:
-                            type: string
-                          secretRef:
-                            description: |-
-                              LocalObjectReference contains enough information to let you locate the
-                              referenced object inside the same namespace.
-                            properties:
-                              name:
-                                default: ""
-                                description: |-
-                                  Name of the referent.
-                                  This field is effectively required, but due to backwards compatibility is
-                                  allowed to be empty. Instances of this type with an empty value here are
-                                  almost certainly wrong.
-                                  More info: https://kubernetes.io/docs/concepts/overview/working-with-objects/names/#names
-                                type: string
-                            type: object
-                            x-kubernetes-map-type: atomic
-                        required:
-                        - bucket
-                        - region
-                        - secretRef
-                        type: object
-                    type: object
-                type: object
+              storageClass:
+                description: StorageClass is the storage class for the working PVC.
+                  Defaults to cluster default if not specified.
+                type: string
               storageSize:
                 anyOf:
                 - type: integer
