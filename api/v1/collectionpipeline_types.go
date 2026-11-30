@@ -19,10 +19,6 @@ type BundleOutput struct {
 	S3       *S3Config `json:"s3,omitempty"`
 }
 
-type ArtifactOutput struct {
-	Output *BundleOutput `json:"output,omitempty"`
-}
-
 type CosignSigningConfig struct {
 	// Static key-based signing (legacy)
 	KeySecretRef      *corev1.LocalObjectReference `json:"keySecretRef,omitempty"`
@@ -56,7 +52,6 @@ type CollectionPipelineSpec struct {
 	TriggerType    TriggerType          `json:"triggerType,omitempty"`
 	Incremental    bool                 `json:"incremental,omitempty"`
 	BaseVersion    string               `json:"baseVersion,omitempty"`
-	Storage        ArtifactOutput       `json:"storage,omitempty"`
 	Signing        *CosignSigningConfig `json:"signing,omitempty"`
 	// Timeout for the collection pipeline. Defaults to 12 hours if not specified.
 	// +optional
@@ -68,6 +63,9 @@ type CollectionPipelineSpec struct {
 	// StorageSize is the size of the working PVC for collection storage. Defaults to 100Gi.
 	// +optional
 	StorageSize *resource.Quantity `json:"storageSize,omitempty"`
+	// StorageClass is the storage class for the working PVC. Defaults to cluster default if not specified.
+	// +optional
+	StorageClass *string `json:"storageClass,omitempty"`
 	// ImageTimeout sets the per-image deadline passed to oc-mirror via --image-timeout.
 	// When set, overrides the platform-level mirror-request-timeout derived from
 	// NetworkPerformance. Use this to give slow or large images more time to mirror.

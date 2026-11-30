@@ -153,12 +153,6 @@ var _ = Describe("CollectionPipelineReconciler", func() {
 				ObjectMeta: metav1.ObjectMeta{Name: "test-pipeline", Namespace: "default"},
 				Spec: mirrorv1.CollectionPipelineSpec{
 					ImageSetConfig: "kind: ImageSetConfiguration",
-					Storage: mirrorv1.ArtifactOutput{
-						Output: &mirrorv1.BundleOutput{
-							PVC:      "my-pvc",
-							Filename: "output.tar",
-						},
-					},
 				},
 			}
 
@@ -181,11 +175,6 @@ var _ = Describe("CollectionPipelineReconciler", func() {
 				ObjectMeta: metav1.ObjectMeta{Name: "test-pipeline", Namespace: "default"},
 				Spec: mirrorv1.CollectionPipelineSpec{
 					ImageSetConfig: "kind: ImageSetConfiguration",
-					Storage: mirrorv1.ArtifactOutput{
-						Output: &mirrorv1.BundleOutput{
-							PVC: "my-pvc",
-						},
-					},
 					Signing: &mirrorv1.CosignSigningConfig{
 						KeySecretRef: &corev1.LocalObjectReference{Name: "cosign-key-secret"},
 					},
@@ -207,11 +196,6 @@ var _ = Describe("CollectionPipelineReconciler", func() {
 				ObjectMeta: metav1.ObjectMeta{Name: "test-pipeline", Namespace: "default"},
 				Spec: mirrorv1.CollectionPipelineSpec{
 					ImageSetConfig: "kind: ImageSetConfiguration",
-					Storage: mirrorv1.ArtifactOutput{
-						Output: &mirrorv1.BundleOutput{
-							PVC: "my-pvc",
-						},
-					},
 					Signing: &mirrorv1.CosignSigningConfig{
 						KeySecretRef:      &corev1.LocalObjectReference{Name: "cosign-key-secret"},
 						PasswordSecretRef: &corev1.LocalObjectReference{Name: "cosign-pass-secret"},
@@ -341,11 +325,6 @@ var _ = Describe("CollectionPipelineReconciler", func() {
 				ObjectMeta: metav1.ObjectMeta{Name: "test-pipeline", Namespace: "default"},
 				Spec: mirrorv1.CollectionPipelineSpec{
 					ImageSetConfig: "kind: ImageSetConfiguration",
-					Storage: mirrorv1.ArtifactOutput{
-						Output: &mirrorv1.BundleOutput{
-							PVC: "test-pvc",
-						},
-					},
 				},
 			}
 
@@ -404,11 +383,8 @@ var _ = Describe("CollectionPipelineReconciler", func() {
 				},
 				Spec: mirrorv1.CollectionPipelineSpec{
 					ImageSetConfig: "kind: ImageSetConfiguration",
-					Storage: mirrorv1.ArtifactOutput{
-						Output: &mirrorv1.BundleOutput{PVC: "test-pvc"},
-					},
-					Incremental: true,
-					BaseVersion: "v2025.01.01.001-manual",
+					Incremental:    true,
+					BaseVersion:    "v2025.01.01.001-manual",
 				},
 			}
 
@@ -466,11 +442,8 @@ var _ = Describe("CollectionPipelineReconciler", func() {
 				},
 				Spec: mirrorv1.CollectionPipelineSpec{
 					ImageSetConfig: "kind: ImageSetConfiguration",
-					Storage: mirrorv1.ArtifactOutput{
-						Output: &mirrorv1.BundleOutput{PVC: "test-pvc"},
-					},
-					Incremental: true,
-					BaseVersion: "v2025.01.01.001-manual",
+					Incremental:    true,
+					BaseVersion:    "v2025.01.01.001-manual",
 				},
 			}
 
@@ -520,11 +493,8 @@ var _ = Describe("CollectionPipelineReconciler", func() {
 				},
 				Spec: mirrorv1.CollectionPipelineSpec{
 					ImageSetConfig: "kind: ImageSetConfiguration",
-					Storage: mirrorv1.ArtifactOutput{
-						Output: &mirrorv1.BundleOutput{PVC: "test-pvc"},
-					},
-					Incremental: true,
-					BaseVersion: "v2025.01.01.001-manual",
+					Incremental:    true,
+					BaseVersion:    "v2025.01.01.001-manual",
 				},
 			}
 
@@ -557,9 +527,6 @@ var _ = Describe("CollectionPipelineReconciler", func() {
 				},
 				Spec: mirrorv1.CollectionPipelineSpec{
 					ImageSetConfig: "kind: ImageSetConfiguration",
-					Storage: mirrorv1.ArtifactOutput{
-						Output: &mirrorv1.BundleOutput{PVC: "test-pvc"},
-					},
 				},
 			}
 
