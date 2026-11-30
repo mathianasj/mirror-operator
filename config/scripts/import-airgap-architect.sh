@@ -131,6 +131,9 @@ Environment Variables:
     DATA_DIR                      Same as --data-dir
     CLI_INSTALL_DIR               Directory for CLI tools (default: ~/.local/bin, /usr/local/bin in STIG mode)
     OC_MIRROR_TMPDIR              Executable temporary directory for oc-mirror (auto-selects /opt storage if TMPDIR or /tmp is noexec)
+    OC_MIRROR_CACHE_DIR           Container image cache root for oc-mirror; sets XDG_DATA_HOME so images are cached under this path instead of ~/.local/share/containers
+    OC_MIRROR_MIN_FREE_GB         Override minimum free disk space in GB required per location (default: archive size × OC_MIRROR_SPACE_MULTIPLIER, floor 10GB)
+    OC_MIRROR_SPACE_MULTIPLIER    Multiplier applied to archive size to estimate required free space per location (default: 3)
     STIG_MODE                     "auto" (detect), "true" (force), "false" (disable) [default: auto]
     MIRROR_REGISTRY_INSTALL       "prompt" (interactive), "true" (auto-install), "false" (skip) [default: prompt]
     MIRROR_REGISTRY_INSTALL_DIR   Executable installer directory (auto-selects /opt/airgap-architect/mirror-registry-install if data is noexec)
@@ -1273,10 +1276,12 @@ prompt_for_registry_config() {
     log ""
     echo "Options:"
     echo "  [i] Install mirror-registry (Quay) on this host"
-    echo "  [e] Use an existing registry"
     echo "  [s] Skip registry setup (configure manually later)"
     echo ""
-    read -p "Choice [i/e/s]: " registry_choice
+    echo "Note: to use an existing registry non-interactively, set MIRROR_REGISTRY_EXISTING=true"
+    echo "      with EXISTING_REGISTRY_URL, EXISTING_REGISTRY_USERNAME, and EXISTING_REGISTRY_PASSWORD"
+    echo ""
+    read -p "Choice [i/s]: " registry_choice
 
     case "${registry_choice}" in
         i|I)
@@ -1366,40 +1371,6 @@ prompt_for_registry_config() {
             fi
 
             MIRROR_REGISTRY_INSTALL="true"
-            ;;
-
-        e|E)
-            log "--- Configure Existing Registry ---"
-            log ""
-
-            local retry_count=0
-            local max_retries=3
-
-            while [ ${retry_count} -lt ${max_retries} ]; do
-                read -p "Registry URL (hostname:port): " EXISTING_REGISTRY_URL
-                read -p "Username: " EXISTING_REGISTRY_USERNAME
-                read -s -p "Password: " EXISTING_REGISTRY_PASSWORD
-                echo ""
-
-                log "Testing connection..."
-                if podman login --tls-verify=false "${EXISTING_REGISTRY_URL}" \
-                    -u "${EXISTING_REGISTRY_USERNAME}" \
-                    -p "${EXISTING_REGISTRY_PASSWORD}" &>/dev/null; then
-                    log "✓ Successfully authenticated to ${EXISTING_REGISTRY_URL}"
-                    MIRROR_REGISTRY_EXISTING="true"
-                    MIRROR_REGISTRY_INSTALL="false"
-                    return 0
-                else
-                    retry_count=$((retry_count + 1))
-                    if [ ${retry_count} -lt ${max_retries} ]; then
-                        error "Authentication failed. Please try again (${retry_count}/${max_retries})"
-                    else
-                        error "Authentication failed after ${max_retries} attempts"
-                        log "Exiting..."
-                        exit 1
-                    fi
-                fi
-            done
             ;;
 
         s|S)
@@ -2211,6 +2182,9 @@ start_containers() {
     # Prepare STIG environment if needed
     prepare_stig_environment
 
+    # Fail fast if storage locations don't have enough free space
+    check_storage_preflight
+
     # Install CLI tools first
     install_cli_tools
 
@@ -2528,8 +2502,80 @@ prepare_oc_mirror_tmpdir() {
     log "oc-mirror executable temporary directory: $OC_MIRROR_TMPDIR"
 }
 
+check_storage_preflight() {
+    local failed="false"
+    local labels=()
+    local paths=()
+
+    # Estimate required space from archive size: each location needs roughly one
+    # copy of the archives (extraction scratch, container cache, registry push).
+    local archives_size_kb=0
+    if [ -d "${SCRIPT_DIR}/archives" ]; then
+        archives_size_kb=$(du -sk "${SCRIPT_DIR}/archives" 2>/dev/null | awk '{print $1}') || archives_size_kb=0
+    fi
+    local archives_size_gb=$(( archives_size_kb / 1024 / 1024 ))
+    # Default multiplier: 3× (extraction + image cache + registry storage)
+    local multiplier="${OC_MIRROR_SPACE_MULTIPLIER:-3}"
+    local calculated_min_gb=$(( archives_size_gb * multiplier ))
+    # Allow explicit override; fall back to calculated estimate; hard floor of 10GB
+    local min_gb="${OC_MIRROR_MIN_FREE_GB:-${calculated_min_gb}}"
+    [ "${min_gb}" -lt 10 ] && min_gb=10
+
+    labels+=("oc-mirror TMPDIR")
+    paths+=("${OC_MIRROR_TMPDIR:-${TMPDIR:-/tmp}}")
+
+    labels+=("oc-mirror image cache")
+    paths+=("${OC_MIRROR_CACHE_DIR:-${HOME}/.local/share/containers}")
+
+    if [ -n "${MIRROR_REGISTRY_DATA_PATH:-}" ]; then
+        labels+=("mirror-registry data")
+        paths+=("${MIRROR_REGISTRY_DATA_PATH}")
+    fi
+
+    log "=== Storage Preflight Check ==="
+    if [ "${archives_size_gb}" -gt 0 ]; then
+        log "Archives: ${archives_size_gb}GB  →  requiring ${min_gb}GB free per location (${multiplier}× multiplier)"
+    else
+        log "No archives found — requiring ${min_gb}GB free per location"
+    fi
+
+    local i
+    for i in "${!paths[@]}"; do
+        local label="${labels[$i]}"
+        local check_path="${paths[$i]}"
+
+        # Walk up to nearest existing ancestor so df can measure the filesystem
+        while [ ! -d "${check_path}" ] && [ "${check_path}" != "/" ]; do
+            check_path=$(dirname "${check_path}")
+        done
+
+        local available_kb
+        available_kb=$(df -P "${check_path}" 2>/dev/null | awk 'NR==2 {print $4}') || true
+        if [ -z "${available_kb}" ]; then
+            log "⚠ Could not check free space for ${label} at ${check_path}"
+            continue
+        fi
+        local available_gb=$(( available_kb / 1024 / 1024 ))
+        if [ "${available_gb}" -lt "${min_gb}" ]; then
+            error "${label}: only ${available_gb}GB free at ${check_path} (need ${min_gb}GB)"
+            failed="true"
+        else
+            log "✓ ${label}: ${available_gb}GB free at ${check_path}"
+        fi
+    done
+
+    if [ "${failed}" = "true" ]; then
+        error "Storage preflight check failed — free up disk space before proceeding"
+        error "Override with OC_MIRROR_MIN_FREE_GB=<n> or OC_MIRROR_SPACE_MULTIPLIER=<n>"
+        exit 1
+    fi
+}
+
 mirror_to_registry() {
     log "Mirroring images from archives to registry..."
+
+    # Preflight storage check for standalone mirror invocations
+    check_storage_preflight
 
     # Check if oc-mirror is available
     if ! command -v oc-mirror &>/dev/null; then
@@ -2660,6 +2706,8 @@ mirror_to_registry() {
 
     # Run oc-mirror from the archives directory to the registry
     prepare_oc_mirror_tmpdir || return 1
+    # Redirect container image cache if OC_MIRROR_CACHE_DIR is set
+    [ -n "${OC_MIRROR_CACHE_DIR:-}" ] && export XDG_DATA_HOME="${OC_MIRROR_CACHE_DIR}"
     cd "${work_dir}"
     if TMPDIR="$OC_MIRROR_TMPDIR" oc-mirror --v2 --from "file://${archives_dir}" --config "${imageset_config}" ${oc_mirror_args} "docker://${registry_url}"; then
         log "✓ Successfully mirrored images to ${registry_url}"
