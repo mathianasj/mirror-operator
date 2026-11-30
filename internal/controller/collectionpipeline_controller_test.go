@@ -765,8 +765,8 @@ var _ = Describe("CollectionPipelineReconciler", func() {
 		})
 	})
 
-	Describe("injectDefaultArchitecture", func() {
-		It("injects amd64 when no architectures specified", func() {
+	Describe("injectArchitectures", func() {
+		It("injects amd64 when spec.Architectures is nil and YAML has no architectures", func() {
 			config := `kind: ImageSetConfiguration
 apiVersion: mirror.openshift.io/v1alpha2
 mirror:
@@ -774,11 +774,11 @@ mirror:
     channels:
     - name: stable-4.17`
 
-			result := injectDefaultArchitecture(config)
+			result := injectArchitectures(config, nil)
 			Expect(result).To(ContainSubstring("amd64"))
 		})
 
-		It("does not modify when architectures already set", func() {
+		It("preserves existing YAML architectures when spec.Architectures is nil", func() {
 			config := `kind: ImageSetConfiguration
 apiVersion: mirror.openshift.io/v1alpha2
 mirror:
@@ -788,7 +788,7 @@ mirror:
     channels:
     - name: stable-4.17`
 
-			result := injectDefaultArchitecture(config)
+			result := injectArchitectures(config, nil)
 			Expect(result).To(ContainSubstring("arm64"))
 			Expect(result).NotTo(ContainSubstring("amd64"))
 		})
@@ -799,14 +799,43 @@ mirror:
   operators:
   - catalog: registry.redhat.io/redhat/redhat-operator-index:v4.17`
 
-			result := injectDefaultArchitecture(config)
+			result := injectArchitectures(config, nil)
 			Expect(result).NotTo(ContainSubstring("amd64"))
 		})
 
 		It("returns original for invalid YAML", func() {
 			config := "not: valid: yaml: {["
-			result := injectDefaultArchitecture(config)
+			result := injectArchitectures(config, nil)
 			Expect(result).To(Equal(config))
+		})
+
+		It("injects spec architectures when non-empty", func() {
+			config := `kind: ImageSetConfiguration
+apiVersion: mirror.openshift.io/v1alpha2
+mirror:
+  platform:
+    channels:
+    - name: stable-4.17`
+
+			result := injectArchitectures(config, []string{"arm64", "s390x"})
+			Expect(result).To(ContainSubstring("arm64"))
+			Expect(result).To(ContainSubstring("s390x"))
+			Expect(result).NotTo(ContainSubstring("amd64"))
+		})
+
+		It("spec architectures overwrite architectures already in YAML", func() {
+			config := `kind: ImageSetConfiguration
+apiVersion: mirror.openshift.io/v1alpha2
+mirror:
+  platform:
+    architectures:
+    - amd64
+    channels:
+    - name: stable-4.17`
+
+			result := injectArchitectures(config, []string{"arm64"})
+			Expect(result).To(ContainSubstring("arm64"))
+			Expect(result).NotTo(ContainSubstring("amd64"))
 		})
 	})
 

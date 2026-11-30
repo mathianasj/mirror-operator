@@ -66,16 +66,13 @@ export interface CollectionPipeline {
   };
   spec?: {
     imageSetConfig?: string;
+    architectures?: string[];
     triggerType?: 'manual' | 'scheduled';
     incremental?: boolean;
     baseVersion?: string;
     parentPipeline?: string;
-    storage?: {
-      output?: {
-        pvc?: string;
-      };
-    };
     storageSize?: string;
+    storageClass?: string;
   };
   status?: {
     phase: string;

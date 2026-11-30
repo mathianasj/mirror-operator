@@ -48,11 +48,15 @@ type KeylessSigningConfig struct {
 }
 
 type CollectionPipelineSpec struct {
-	ImageSetConfig string               `json:"imageSetConfig"`
-	TriggerType    TriggerType          `json:"triggerType,omitempty"`
-	Incremental    bool                 `json:"incremental,omitempty"`
-	BaseVersion    string               `json:"baseVersion,omitempty"`
-	Signing        *CosignSigningConfig `json:"signing,omitempty"`
+	ImageSetConfig string `json:"imageSetConfig"`
+	// Architectures lists the CPU architectures to include in the ImageSetConfiguration.
+	// Defaults to ["amd64"] when unset, matching the OSUS graph's concrete-arch indexing.
+	// +optional
+	Architectures []string             `json:"architectures,omitempty"`
+	TriggerType   TriggerType          `json:"triggerType,omitempty"`
+	Incremental   bool                 `json:"incremental,omitempty"`
+	BaseVersion   string               `json:"baseVersion,omitempty"`
+	Signing       *CosignSigningConfig `json:"signing,omitempty"`
 	// Timeout for the collection pipeline. Defaults to 12 hours if not specified.
 	// +optional
 	Timeout *metav1.Duration `json:"timeout,omitempty"`
