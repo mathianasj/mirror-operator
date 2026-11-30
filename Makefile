@@ -315,7 +315,7 @@ bundle: manifests kustomize operator-sdk ## Generate bundle manifests and metada
 	$(OPERATOR_SDK) generate kustomize manifests -q --interactive=false
 	cd config/manager && $(KUSTOMIZE) edit set image controller=$(IMG)
 	$(KUSTOMIZE) build config/manifests | $(OPERATOR_SDK) generate bundle $(BUNDLE_GEN_FLAGS)
-	$(OPERATOR_SDK) bundle validate ./bundle
+	$(OPERATOR_SDK) bundle validate ./bundle --select-optional name=operatorhubv2 --select-optional name=capabilities --select-optional name=categories
 	$(MAKE) bundle-related-images
 
 CSV_PATH = bundle/manifests/mirror-operator.clusterserviceversion.yaml
@@ -354,7 +354,7 @@ bundle-related-images: yq ## Resolve image digests and inject relatedImages + en
 	$(YQ) -i '.spec.relatedImages = [{"name": "manager", "image": "$(IMG_BASE)@$(IMG_DIGEST)"}, {"name": "oc-mirror", "image": "$(MIRROR_BASE)@$(MIRROR_DIGEST)"}, {"name": "architect-frontend", "image": "$(FRONTEND_BASE)@$(FRONTEND_DIGEST)"}, {"name": "architect-backend", "image": "$(BACKEND_BASE)@$(BACKEND_DIGEST)"}, {"name": "architect-console-plugin", "image": "$(CONSOLE_PLUGIN_BASE)@$(CONSOLE_PLUGIN_DIGEST)"}, {"name": "architect-console-plugin-backend", "image": "$(CONSOLE_PLUGIN_BACKEND_BASE)@$(CONSOLE_PLUGIN_BACKEND_DIGEST)"}, {"name": "skopeo", "image": "$(SKOPEO_BASE)@$(SKOPEO_DIGEST)"}, {"name": "ubi9", "image": "$(UBI9_BASE)@$(UBI9_DIGEST)"}, {"name": "ubi9-minimal", "image": "$(UBI9_MINIMAL_BASE)@$(UBI9_MINIMAL_DIGEST)"}]' $(CSV_PATH)
 	@echo "Injecting RELATED_IMAGE env vars into CSV..."
 	$(YQ) -i '(.spec.install.spec.deployments[0].spec.template.spec.containers[] | select(.name == "manager") | .env) |= (map(select(.name | test("^RELATED_IMAGE_") | not)) + [{"name": "RELATED_IMAGE_OC_MIRROR", "value": "$(MIRROR_BASE)@$(MIRROR_DIGEST)"}, {"name": "RELATED_IMAGE_ARCHITECT_FRONTEND", "value": "$(FRONTEND_BASE)@$(FRONTEND_DIGEST)"}, {"name": "RELATED_IMAGE_ARCHITECT_BACKEND", "value": "$(BACKEND_BASE)@$(BACKEND_DIGEST)"}, {"name": "RELATED_IMAGE_ARCHITECT_CONSOLE_PLUGIN", "value": "$(CONSOLE_PLUGIN_BASE)@$(CONSOLE_PLUGIN_DIGEST)"}, {"name": "RELATED_IMAGE_ARCHITECT_CONSOLE_PLUGIN_BACKEND", "value": "$(CONSOLE_PLUGIN_BACKEND_BASE)@$(CONSOLE_PLUGIN_BACKEND_DIGEST)"}, {"name": "RELATED_IMAGE_SKOPEO", "value": "$(SKOPEO_BASE)@$(SKOPEO_DIGEST)"}, {"name": "RELATED_IMAGE_UBI9", "value": "$(UBI9_BASE)@$(UBI9_DIGEST)"}, {"name": "RELATED_IMAGE_UBI9_MINIMAL", "value": "$(UBI9_MINIMAL_BASE)@$(UBI9_MINIMAL_DIGEST)"}])' $(CSV_PATH)
-	$(OPERATOR_SDK) bundle validate ./bundle
+	$(OPERATOR_SDK) bundle validate ./bundle --select-optional name=operatorhubv2 --select-optional name=capabilities --select-optional name=categories
 
 .PHONY: bundle-build
 bundle-build: ## Build the bundle image.
