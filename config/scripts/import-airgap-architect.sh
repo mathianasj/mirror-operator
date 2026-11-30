@@ -93,6 +93,7 @@ MIRROR_REGISTRY_DATA_PATH="${MIRROR_REGISTRY_DATA_PATH:-}"
 MIRROR_REGISTRY_STORAGE="${MIRROR_REGISTRY_STORAGE:-quay-storage}"
 MIRROR_REGISTRY_SQLITE_STORAGE="${MIRROR_REGISTRY_SQLITE_STORAGE:-sqlite-storage}"
 MIRROR_REGISTRY_HOSTNAME="${MIRROR_REGISTRY_HOSTNAME:-}"
+MIRROR_REGISTRY_DNS_HOSTNAME="${MIRROR_REGISTRY_DNS_HOSTNAME:-}"  # Custom DNS hostname for network validation (optional)
 MIRROR_REGISTRY_PORT="${MIRROR_REGISTRY_PORT:-}"
 MIRROR_REGISTRY_INIT_PASSWORD="${MIRROR_REGISTRY_INIT_PASSWORD:-}"
 MIRROR_REGISTRY_SSL_CERT="${MIRROR_REGISTRY_SSL_CERT:-}"  # Path to SSL certificate file
@@ -134,6 +135,7 @@ Environment Variables:
     MIRROR_REGISTRY_INSTALL       "prompt" (interactive), "true" (auto-install), "false" (skip) [default: prompt]
     MIRROR_REGISTRY_INSTALL_DIR   Executable installer directory (auto-selects /opt/airgap-architect/mirror-registry-install if data is noexec)
     MIRROR_REGISTRY_HOSTNAME      Hostname for Quay (prompted if not set)
+    MIRROR_REGISTRY_DNS_HOSTNAME  DNS hostname to validate for network routing; if set, validated instead of MIRROR_REGISTRY_HOSTNAME (use when the registry DNS entry resolves to a secondary interface)
     MIRROR_REGISTRY_PORT          Port for Quay (prompted if not set, default: 8443)
     MIRROR_REGISTRY_DATA_PATH     Storage path for Quay data (prompted if not set, default: /opt/quay)
     MIRROR_REGISTRY_STORAGE       Quay object storage directory or Podman volume (default: quay-storage)
@@ -572,21 +574,13 @@ validate_network_route() {
     # Strip port if present
     registry_host="${registry_host%%:*}"
 
-    # Check default route exists
+    # Check default route exists (required for podman networking)
     local default_iface
     default_iface=$(ip route show default 2>/dev/null | awk '/default/ {print $5; exit}')
     if [ -z "$default_iface" ]; then
         error "No default route found"
         error "A default route is required for podman networking"
         error "Add a default route: ip route add default via <gateway> dev <interface>"
-        exit 1
-    fi
-
-    # Get the IP of the default route interface
-    local iface_ip
-    iface_ip=$(ip -4 addr show dev "$default_iface" 2>/dev/null | grep -oP 'inet \K[0-9.]+' | head -1)
-    if [ -z "$iface_ip" ]; then
-        error "No IPv4 address found on default route interface: $default_iface"
         exit 1
     fi
 
@@ -599,16 +593,22 @@ validate_network_route() {
         exit 1
     fi
 
-    # Validate the hostname resolves to the default route interface IP
-    if [ "$host_ip" != "$iface_ip" ]; then
-        error "Hostname '$registry_host' resolves to $host_ip"
-        error "but the default route interface ($default_iface) has IP $iface_ip"
-        error "The registry hostname must resolve to the IP of the default route interface"
-        error "Either update DNS/hosts or fix the default route"
-        exit 1
+    # Accept if the resolved IP belongs to any local interface (primary or secondary)
+    local matched_iface
+    matched_iface=$(ip -4 addr show 2>/dev/null | awk -v ip="$host_ip" '$1 == "inet" && $2 ~ ("^" ip "/") {print $NF; exit}')
+    if [ -n "$matched_iface" ]; then
+        log "✓ Network validated: $registry_host -> $host_ip (interface $matched_iface)"
+        return 0
     fi
 
-    log "✓ Network validated: $registry_host -> $host_ip (interface $default_iface)"
+    local local_ips
+    local_ips=$(ip -4 addr show 2>/dev/null | awk '$1 == "inet" {split($2, a, "/"); printf "%s ", a[1]}')
+    error "Hostname '$registry_host' resolves to $host_ip"
+    error "but that IP is not assigned to any local network interface"
+    error "Ensure the registry hostname resolves to a local interface IP (primary or secondary)"
+    error "To validate a hostname that resolves to a secondary interface, set MIRROR_REGISTRY_DNS_HOSTNAME"
+    error "Local interface IPs: ${local_ips}"
+    exit 1
 }
 
 check_cli_tools() {
@@ -2226,8 +2226,10 @@ start_containers() {
     fi
 
     # Validate network routing before proceeding
+    # MIRROR_REGISTRY_DNS_HOSTNAME overrides the hostname used for DNS validation when the
+    # registry DNS entry resolves to a secondary interface rather than the default-route interface.
     if [ -n "${MIRROR_REGISTRY_HOSTNAME}" ]; then
-        validate_network_route "${MIRROR_REGISTRY_HOSTNAME}"
+        validate_network_route "${MIRROR_REGISTRY_DNS_HOSTNAME:-${MIRROR_REGISTRY_HOSTNAME}}"
     elif [ -n "${EXISTING_REGISTRY_URL}" ]; then
         validate_network_route "${EXISTING_REGISTRY_URL}"
     fi
