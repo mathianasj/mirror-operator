@@ -84,6 +84,11 @@ jobs:
           rm -f "$NOTES"
           hack/close-milestone.sh ${{ inputs.version }}
 
+      - name: Create next version milestone(s)
+        env:
+          GH_TOKEN: ${{ secrets.RELEASE_PAT }}
+        run: hack/create-next-milestones.sh ${{ inputs.version }}
+
   submit-to-operatorhub:
     needs: merge-and-publish
     uses: ./.github/workflows/operator-catalog-pr.yaml
