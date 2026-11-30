@@ -4,8 +4,11 @@ metadata:
   annotations:
     alm-examples: '[]'
     capabilities: Basic Install
+    categories: OpenShift Optional
     containerImage: quay.io/mathianasj/mirror-operator:latest
     operatorframework.io/suggested-namespace: mirror-operator-system
+    repository: https://github.com/mathianasj/mirror-operator
+    support: Joshua Mathianas
   name: mirror-operator.v0.0.0
   namespace: placeholder
 spec:
