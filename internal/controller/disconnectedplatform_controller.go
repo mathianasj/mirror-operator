@@ -7181,25 +7181,30 @@ func makeBackendContainerBuilder(githubTokenSecretName, deploymentSide string, p
 			},
 			"env":          env,
 			"volumeMounts": volumeMounts,
+			// The backend image binds to 127.0.0.1 (loopback only). tcpSocket probes
+			// hit the pod IP from the node and always fail against a loopback-only server.
+			// exec probes run inside the container's network namespace where localhost works.
 			"readinessProbe": map[string]interface{}{
-				"tcpSocket": map[string]interface{}{
-					"port": int64(architectPort),
+				"exec": map[string]interface{}{
+					"command": []interface{}{"node", "-e",
+						"require('net').connect(4000,'localhost').on('connect',()=>process.exit(0)).on('error',()=>process.exit(1))"},
 				},
 				"initialDelaySeconds": int64(5),
 				"periodSeconds":       int64(10),
 				"failureThreshold":    int64(3),
 				"successThreshold":    int64(1),
-				"timeoutSeconds":      int64(1),
+				"timeoutSeconds":      int64(5),
 			},
 			"livenessProbe": map[string]interface{}{
-				"tcpSocket": map[string]interface{}{
-					"port": int64(architectPort),
+				"exec": map[string]interface{}{
+					"command": []interface{}{"node", "-e",
+						"require('net').connect(4000,'localhost').on('connect',()=>process.exit(0)).on('error',()=>process.exit(1))"},
 				},
 				"initialDelaySeconds": int64(15),
 				"periodSeconds":       int64(20),
 				"failureThreshold":    int64(3),
 				"successThreshold":    int64(1),
-				"timeoutSeconds":      int64(1),
+				"timeoutSeconds":      int64(5),
 			},
 		}
 	}
