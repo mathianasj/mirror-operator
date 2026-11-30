@@ -5,7 +5,7 @@
  * a CollectionPipeline CR to trigger mirroring.
  */
 import * as React from 'react';
-import { Button, Alert, Spinner, Content, CodeBlock, CodeBlockCode, FormGroup, TextInput } from '@patternfly/react-core';
+import { Button, Alert, Spinner, Content, CodeBlock, CodeBlockCode, FormGroup, TextInput, Checkbox } from '@patternfly/react-core';
 import { useApp } from '../AppProvider';
 import { apiFetch } from '../api';
 import { useHistory } from 'react-router-dom';
@@ -27,6 +27,7 @@ export const CreateCollectionPipelineStep: React.FC = () => {
   const [generating, setGenerating] = React.useState(false);
   const [generateError, setGenerateError] = React.useState<string | null>(null);
   const [pvcSize, setPvcSize] = React.useState<string>('100Gi');
+  const [architectures, setArchitectures] = React.useState<string[]>(['amd64']);
 
   React.useEffect(() => {
     let cancelled = false;
@@ -110,11 +111,7 @@ export const CreateCollectionPipelineStep: React.FC = () => {
         },
         spec: {
           imageSetConfig: imageSetYAML,
-          storage: {
-            output: {
-              pvc: `collection-${release.channel || '4.x'}-output`
-            }
-          },
+          architectures,
           storageSize: pvcSize,
           ...(parentPipeline ? { parentPipeline } : {})
         }
@@ -250,6 +247,28 @@ export const CreateCollectionPipelineStep: React.FC = () => {
             value={pvcSize}
             onChange={(_event, value) => setPvcSize(value)}
           />
+        </FormGroup>
+      </div>
+
+      <div style={{ marginTop: '1rem' }}>
+        <FormGroup
+          label="Architectures"
+          fieldId="architectures"
+          helperText="CPU architectures to include. At least one must be selected. Defaults to amd64 (required for local OSUS graph compatibility)."
+        >
+          {['amd64', 'arm64', 's390x', 'ppc64le'].map(arch => (
+            <Checkbox
+              key={arch}
+              id={`arch-${arch}`}
+              label={arch}
+              isChecked={architectures.includes(arch)}
+              onChange={(_event, checked) => {
+                setArchitectures(prev =>
+                  checked ? [...prev, arch] : prev.filter(a => a !== arch)
+                );
+              }}
+            />
+          ))}
         </FormGroup>
       </div>
 
