@@ -5879,27 +5879,7 @@ func (r *DisconnectedPlatformReconciler) ensureOwnSubscriptionConfig(ctx context
 		}
 
 		httpProxy, httpsProxy, noProxy := r.getClusterProxy(ctx)
-		proxyEnvs := proxyEnvForSubscription(httpProxy, httpsProxy, noProxy)
-		if len(proxyEnvs) == 0 {
-			return nil
-		}
-
-		envs, _, _ := unstructured.NestedSlice(sub.Object, "spec", "config", "env")
-		for _, e := range envs {
-			if em, ok := e.(map[string]interface{}); ok {
-				if em["name"] == "HTTP_PROXY" {
-					return nil
-				}
-			}
-		}
-
-		for _, pe := range proxyEnvs {
-			envs = append(envs, pe)
-		}
-		unstructured.SetNestedSlice(sub.Object, envs, "spec", "config", "env")
-
-		logger.Info("Adding proxy config to own subscription")
-		return r.Update(ctx, sub)
+		return r.reconcileSubscriptionProxy(ctx, sub, httpProxy, httpsProxy, noProxy)
 	}
 
 	return nil
