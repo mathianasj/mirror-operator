@@ -5625,6 +5625,28 @@ func (r *DisconnectedPlatformReconciler) ensureKeycloakOIDCClient(ctx context.Co
 	return clientSecret, nil
 }
 
+// ensureProxySecret creates the shared-secret Kubernetes Secret used by
+// OAA_AUTH_MODE=proxy. The secret is created once and preserved on subsequent
+// reconciles so the backend and sidecar stay in sync across pod restarts.
+func (r *DisconnectedPlatformReconciler) ensureProxySecret(ctx context.Context, platform *mirrorv1.DisconnectedPlatform) error {
+	existing := &corev1.Secret{}
+	err := r.Get(ctx, client.ObjectKey{Namespace: architectNamespace, Name: architectProxySecret}, existing)
+	if err == nil {
+		return nil
+	}
+	if !apierrors.IsNotFound(err) {
+		return fmt.Errorf("checking proxy secret: %w", err)
+	}
+	secret := &corev1.Secret{
+		ObjectMeta: metav1.ObjectMeta{Name: architectProxySecret, Namespace: architectNamespace},
+		StringData: map[string]string{architectProxySecretKey: generateRandomString(32)},
+	}
+	if err := ctrl.SetControllerReference(platform, secret, r.Scheme); err != nil {
+		return fmt.Errorf("setting owner reference on proxy secret: %w", err)
+	}
+	return r.Create(ctx, secret)
+}
+
 func generateRandomString(length int) string {
 	const charset = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789"
 	b := make([]byte, length)
@@ -6197,8 +6219,10 @@ func (r *DisconnectedPlatformReconciler) ensurePipelineOSUSAccess(ctx context.Co
 }
 
 const (
-	architectPort = 4000
-	frontendPort  = 8080
+	architectPort           = 4000
+	frontendPort            = 8080
+	architectProxySecret    = "airgap-architect-proxy-secret"
+	architectProxySecretKey = "OAA_PROXY_SHARED_SECRET"
 )
 
 var (
@@ -6905,6 +6929,11 @@ func (r *DisconnectedPlatformReconciler) reconcileArchitect(ctx context.Context,
 		return err
 	}
 
+	// Shared proxy secret — must exist before the backend and sidecar deployments
+	if err := r.ensureProxySecret(ctx, platform); err != nil {
+		return fmt.Errorf("ensuring proxy secret: %w", err)
+	}
+
 	// Backend resources
 	backendName := architectResourceName(platform, "airgap-architect-backend")
 	backendLabels := architectComponentLabels("backend")
@@ -7107,6 +7136,18 @@ func makeBackendContainerBuilder(githubTokenSecretName, deploymentSide string, p
 			map[string]interface{}{
 				"name":  "LOG_LEVEL",
 				"value": "debug",
+			},
+			// Bind to 0.0.0.0 so the Kubernetes Service can route to the pod.
+			// proxy mode requires the shared secret on every /api request.
+			map[string]interface{}{"name": "OAA_AUTH_MODE", "value": "proxy"},
+			map[string]interface{}{
+				"name": "OAA_PROXY_SHARED_SECRET",
+				"valueFrom": map[string]interface{}{
+					"secretKeyRef": map[string]interface{}{
+						"name": architectProxySecret,
+						"key":  architectProxySecretKey,
+					},
+				},
 			},
 		}
 
@@ -7562,6 +7603,16 @@ func consolePluginBackendSidecar(image, architectBackendSvcName string) map[stri
 			map[string]interface{}{"name": "NODE_ENV", "value": "production"},
 			map[string]interface{}{"name": "OAA_BACKEND_URL", "value": oaaBackendURL},
 			map[string]interface{}{"name": "OPENSHIFT_OPERATOR_MANAGED", "value": "true"},
+			// Shared secret to authenticate sidecar → backend proxy calls (OAA_AUTH_MODE=proxy)
+			map[string]interface{}{
+				"name": "OAA_PROXY_SHARED_SECRET",
+				"valueFrom": map[string]interface{}{
+					"secretKeyRef": map[string]interface{}{
+						"name": architectProxySecret,
+						"key":  architectProxySecretKey,
+					},
+				},
+			},
 		},
 		"resources": map[string]interface{}{
 			"requests": map[string]interface{}{
