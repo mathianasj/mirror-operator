@@ -65,9 +65,21 @@ for (const route of SHARED_ROUTES) {
   app[method.toLowerCase()](routePath, async (req, res) => {
     try {
       const qs = Object.keys(req.query).length ? '?' + new URLSearchParams(req.query).toString() : '';
+      // The backend requires x-forwarded-user in OAA_AUTH_MODE=proxy.
+      // Forward it if already present (e.g. set by oauth-proxy upstream);
+      // otherwise derive a unique identity token from the bearer token the
+      // OpenShift console proxy includes in every request.
+      const forwardedUser =
+        req.headers['x-forwarded-user'] ||
+        (req.headers['authorization'] ? req.headers['authorization'].replace(/^Bearer\s+/i, '').slice(0, 64) : 'console-plugin-proxy');
       const upstream = await fetch(`${OAA_BACKEND_URL}${req.path}${qs}`, {
         method: req.method,
-        headers: { 'Content-Type': 'application/json', 'x-oaa-proxy-auth': OAA_PROXY_SHARED_SECRET },
+        headers: {
+          'Content-Type': 'application/json',
+          'x-oaa-proxy-auth': OAA_PROXY_SHARED_SECRET,
+          'x-forwarded-user': forwardedUser,
+          ...(req.headers['x-forwarded-email'] ? { 'x-forwarded-email': req.headers['x-forwarded-email'] } : {}),
+        },
         body: ['GET', 'HEAD'].includes(req.method) ? undefined : JSON.stringify(req.body),
       });
       const data = await upstream.json().catch(() => ({}));
