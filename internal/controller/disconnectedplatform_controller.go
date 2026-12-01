@@ -7094,8 +7094,17 @@ func (r *DisconnectedPlatformReconciler) ensureArchitectBackend(ctx context.Cont
 	httpProxy, httpsProxy, noProxy := r.getClusterProxy(ctx)
 	proxyEnvs := proxyEnvVarsUnstructured(httpProxy, httpsProxy, noProxy)
 
+	// Build the CORS origin allowlist required by OAA_AUTH_MODE=proxy.
+	// All browser traffic arrives via the OpenShift console proxy, so the
+	// primary allowed origin is the console URL. Fall back gracefully if the
+	// ingress domain is unavailable so the backend still starts.
+	allowedOrigins := ""
+	if domain, err := r.getClusterIngressDomain(ctx); err == nil {
+		allowedOrigins = "https://console-openshift-console." + domain
+	}
+
 	// Create container builder with GitHub token secret, deployment side, and proxy env vars
-	containerBuilder := makeBackendContainerBuilder(githubTokenSecretName, deploymentSide, proxyEnvs)
+	containerBuilder := makeBackendContainerBuilder(githubTokenSecretName, deploymentSide, proxyEnvs, allowedOrigins)
 
 	if err := r.Get(ctx, client.ObjectKeyFromObject(dep), dep); err == nil {
 		return r.updateArchitectDeployment(ctx, platform, name, image, replicas, labels, pullSecretName, pullSecretNamespace, containerBuilder)
@@ -7118,7 +7127,7 @@ func architectBackendDeployment(name, image string, replicas int32, labels map[s
 }
 
 // makeBackendContainerBuilder creates a container builder function with GitHub token secret support
-func makeBackendContainerBuilder(githubTokenSecretName, deploymentSide string, proxyEnvs []map[string]interface{}) containerBuilder {
+func makeBackendContainerBuilder(githubTokenSecretName, deploymentSide string, proxyEnvs []map[string]interface{}, allowedOrigins string) containerBuilder {
 	return func(name, image string, labels map[string]string) map[string]interface{} {
 		env := []interface{}{
 			map[string]interface{}{
@@ -7152,6 +7161,7 @@ func makeBackendContainerBuilder(githubTokenSecretName, deploymentSide string, p
 			// Bind to 0.0.0.0 so the Kubernetes Service can route to the pod.
 			// proxy mode requires the shared secret on every /api request.
 			map[string]interface{}{"name": "OAA_AUTH_MODE", "value": "proxy"},
+			map[string]interface{}{"name": "OAA_ALLOWED_ORIGINS", "value": allowedOrigins},
 			map[string]interface{}{
 				"name": "OAA_PROXY_SHARED_SECRET",
 				"valueFrom": map[string]interface{}{
