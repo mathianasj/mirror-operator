@@ -1203,7 +1203,7 @@ var _ = Describe("DisconnectedPlatformReconciler", func() {
 		})
 
 		It("includes CA volume and env in backend deployment", func() {
-			container := makeBackendContainerBuilder("", "connected", nil)("test-backend", "test-image:latest", map[string]string{})
+			container := makeBackendContainerBuilder("", "connected", nil, "")("test-backend", "test-image:latest", map[string]string{})
 			mounts := container["volumeMounts"].([]interface{})
 			foundMount := false
 			for _, m := range mounts {
@@ -8184,7 +8184,7 @@ notifier:
 
 	Describe("makeBackendContainerBuilder", func() {
 		It("creates container with correct ports and env", func() {
-			builder := makeBackendContainerBuilder("", "", nil)
+			builder := makeBackendContainerBuilder("", "", nil, "")
 			container := builder("backend", "quay.io/test/backend:v1", map[string]string{})
 			Expect(container["name"]).To(Equal("airgap-architect-backend"))
 			Expect(container["image"]).To(Equal("quay.io/test/backend:v1"))
@@ -8193,7 +8193,7 @@ notifier:
 		})
 
 		It("includes github token env var when set", func() {
-			builder := makeBackendContainerBuilder("gh-token-secret", "", nil)
+			builder := makeBackendContainerBuilder("gh-token-secret", "", nil, "")
 			container := builder("backend", "quay.io/test/backend:v1", map[string]string{})
 			envVars := container["env"].([]interface{})
 			found := false
@@ -8207,7 +8207,7 @@ notifier:
 		})
 
 		It("includes deployment side env var when set", func() {
-			builder := makeBackendContainerBuilder("", "connected", nil)
+			builder := makeBackendContainerBuilder("", "connected", nil, "")
 			container := builder("backend", "quay.io/test/backend:v1", map[string]string{})
 			envVars := container["env"].([]interface{})
 			found := false

@@ -344,7 +344,7 @@ var _ = Describe("Proxy and CA helpers", func() {
 	Describe("makeBackendContainerBuilder proxy and CA", func() {
 		It("includes proxy env vars when provided", func() {
 			proxyEnvs := proxyEnvVarsUnstructured("http://proxy:8080", "https://proxy:8443", ".local")
-			builder := makeBackendContainerBuilder("", "connected", proxyEnvs)
+			builder := makeBackendContainerBuilder("", "connected", proxyEnvs, "")
 			container := builder("test-backend", "test-image:latest", map[string]string{
 				"app.kubernetes.io/component": "backend",
 			})
@@ -362,7 +362,7 @@ var _ = Describe("Proxy and CA helpers", func() {
 		})
 
 		It("includes CA volume mount", func() {
-			builder := makeBackendContainerBuilder("", "connected", nil)
+			builder := makeBackendContainerBuilder("", "connected", nil, "")
 			container := builder("test-backend", "test-image:latest", map[string]string{
 				"app.kubernetes.io/component": "backend",
 			})
@@ -381,7 +381,7 @@ var _ = Describe("Proxy and CA helpers", func() {
 		})
 
 		It("does not include proxy env vars when nil", func() {
-			builder := makeBackendContainerBuilder("", "connected", nil)
+			builder := makeBackendContainerBuilder("", "connected", nil, "")
 			container := builder("test-backend", "test-image:latest", map[string]string{
 				"app.kubernetes.io/component": "backend",
 			})
@@ -484,7 +484,7 @@ var _ = Describe("Proxy and CA helpers", func() {
 
 	Describe("architectDeploymentSpec CA volume", func() {
 		It("includes trusted-ca volume for backend component", func() {
-			builder := makeBackendContainerBuilder("", "connected", nil)
+			builder := makeBackendContainerBuilder("", "connected", nil, "")
 			spec := architectDeploymentSpec(
 				"test-backend", "test-image:latest", 1,
 				map[string]string{"app.kubernetes.io/component": "backend", "app.kubernetes.io/name": "airgap-architect-backend"},
