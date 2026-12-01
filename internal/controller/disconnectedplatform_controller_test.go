@@ -578,7 +578,10 @@ var _ = Describe("DisconnectedPlatformReconciler", func() {
 			r := &DisconnectedPlatformReconciler{
 				Client: fake.NewClientBuilder().
 					WithScheme(testScheme).
-					WithStatusSubresource(&mirrorv1.DisconnectedPlatform{}).
+					// Deployment is a status subresource so r.Update() on its spec
+					// does not wipe status, and we can seed availableReplicas via
+					// r.Status().Update() to simulate kubelet availability.
+					WithStatusSubresource(&mirrorv1.DisconnectedPlatform{}, &appsv1.Deployment{}).
 					WithObjects(platform, pullSecret).
 					Build(),
 				Scheme:                 testScheme,
@@ -587,6 +590,22 @@ var _ = Describe("DisconnectedPlatformReconciler", func() {
 			}
 
 			req := reconcile.Request{NamespacedName: types.NamespacedName{Name: "test-platform"}}
+			// First reconcile creates the backend deployment.
+			_, err := r.Reconcile(ctx, req)
+			Expect(err).NotTo(HaveOccurred())
+
+			// Simulate kubelet making the backend deployment available so the
+			// second reconcile can report Status=="Running" for it.
+			backendDep := &unstructured.Unstructured{}
+			backendDep.SetGroupVersionKind(deploymentGVK)
+			err = r.Get(ctx, types.NamespacedName{
+				Name:      architectResourceName(platform, "airgap-architect-backend"),
+				Namespace: architectNamespace,
+			}, backendDep)
+			Expect(err).NotTo(HaveOccurred())
+			backendDep.Object["status"] = map[string]interface{}{"availableReplicas": int64(1)}
+			Expect(r.Status().Update(ctx, backendDep)).To(Succeed())
+
 			result, err := r.Reconcile(ctx, req)
 			Expect(err).NotTo(HaveOccurred())
 			Expect(result).To(Equal(reconcile.Result{}))

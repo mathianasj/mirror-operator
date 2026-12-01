@@ -7052,8 +7052,20 @@ func (r *DisconnectedPlatformReconciler) reconcileArchitect(ctx context.Context,
 		}
 	}
 
+	// Reflect the actual backend availability rather than assuming Running.
+	backendDep := &unstructured.Unstructured{}
+	backendDep.SetGroupVersionKind(deploymentGVK)
+	backendDep.SetName(backendName)
+	backendDep.SetNamespace(architectNamespace)
+	backendComponentStatus := "Starting"
+	if err := r.Get(ctx, client.ObjectKeyFromObject(backendDep), backendDep); err == nil {
+		available, _, _ := unstructured.NestedInt64(backendDep.Object, "status", "availableReplicas")
+		if available > 0 {
+			backendComponentStatus = "Running"
+		}
+	}
 	platform.Status.Components = append(platform.Status.Components,
-		mirrorv1.ComponentStatus{Name: "airgap-architect-backend", Status: "Running",
+		mirrorv1.ComponentStatus{Name: "airgap-architect-backend", Status: backendComponentStatus,
 			Kind: "Deployment", APIGroup: "apps", Namespace: architectNamespace},
 	)
 	return nil
