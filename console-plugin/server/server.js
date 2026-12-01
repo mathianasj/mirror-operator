@@ -21,6 +21,8 @@ const PORT = parseInt(process.env.PORT || '4001', 10);
 
 // ─── Proxy target for shared architect routes ────────────────────────────────
 const OAA_BACKEND_URL = process.env.OAA_BACKEND_URL || 'http://localhost:4000';
+// Shared secret required by OAA_AUTH_MODE=proxy on the backend (header: x-oaa-proxy-auth)
+const OAA_PROXY_SHARED_SECRET = process.env.OAA_PROXY_SHARED_SECRET || '';
 
 // ─── In-memory job + upload state ───────────────────────────────────────────
 const jobs = new Map();
@@ -65,7 +67,7 @@ for (const route of SHARED_ROUTES) {
       const qs = Object.keys(req.query).length ? '?' + new URLSearchParams(req.query).toString() : '';
       const upstream = await fetch(`${OAA_BACKEND_URL}${req.path}${qs}`, {
         method: req.method,
-        headers: { 'Content-Type': 'application/json' },
+        headers: { 'Content-Type': 'application/json', 'x-oaa-proxy-auth': OAA_PROXY_SHARED_SECRET },
         body: ['GET', 'HEAD'].includes(req.method) ? undefined : JSON.stringify(req.body),
       });
       const data = await upstream.json().catch(() => ({}));
