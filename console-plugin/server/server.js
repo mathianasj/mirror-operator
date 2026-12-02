@@ -78,6 +78,8 @@ for (const route of SHARED_ROUTES) {
           'Content-Type': 'application/json',
           'x-oaa-proxy-auth': OAA_PROXY_SHARED_SECRET,
           'x-forwarded-user': forwardedUser,
+          // Required by the backend's CSRF guard on state-changing requests
+          'x-oaa-request': '1',
           ...(req.headers['x-forwarded-email'] ? { 'x-forwarded-email': req.headers['x-forwarded-email'] } : {}),
         },
         body: ['GET', 'HEAD'].includes(req.method) ? undefined : JSON.stringify(req.body),
