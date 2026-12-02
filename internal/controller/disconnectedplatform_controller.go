@@ -7686,7 +7686,6 @@ func (r *DisconnectedPlatformReconciler) ensureConsolePluginCR(ctx context.Conte
 	}
 
 	// Create new ConsolePlugin CR
-	backendServiceName := architectResourceName(platform, "airgap-architect-backend")
 	consolePlugin.Object["spec"] = map[string]interface{}{
 		"displayName": "Airgap Architect",
 		"backend": map[string]interface{}{
@@ -7698,6 +7697,9 @@ func (r *DisconnectedPlatformReconciler) ensureConsolePluginCR(ctx context.Conte
 				"basePath":  "/",
 			},
 		},
+		// Route the console's /backend/* alias through the plugin's own nginx so
+		// it reaches the sidecar (which adds x-oaa-proxy-auth + x-forwarded-user)
+		// rather than hitting the backend service directly (which rejects unauthenticated calls).
 		"proxy": []interface{}{
 			map[string]interface{}{
 				"alias":         "backend",
@@ -7705,9 +7707,9 @@ func (r *DisconnectedPlatformReconciler) ensureConsolePluginCR(ctx context.Conte
 				"endpoint": map[string]interface{}{
 					"type": "Service",
 					"service": map[string]interface{}{
-						"name":      backendServiceName,
+						"name":      pluginName,
 						"namespace": architectNamespace,
-						"port":      int64(4000),
+						"port":      int64(9001),
 					},
 				},
 			},
@@ -7732,7 +7734,6 @@ func (r *DisconnectedPlatformReconciler) updateConsolePluginCR(ctx context.Conte
 		logger.Info("Successfully retrieved service-ca certificate", "certLength", len(caCertContent))
 	}
 
-	backendServiceName := architectResourceName(platform, "airgap-architect-backend")
 	desiredSpec := map[string]interface{}{
 		"displayName": "Airgap Architect",
 		"backend": map[string]interface{}{
@@ -7744,6 +7745,9 @@ func (r *DisconnectedPlatformReconciler) updateConsolePluginCR(ctx context.Conte
 				"basePath":  "/",
 			},
 		},
+		// Route the console's /backend/* alias through the plugin's own nginx so
+		// it reaches the sidecar (which adds x-oaa-proxy-auth + x-forwarded-user)
+		// rather than hitting the backend service directly (which rejects unauthenticated calls).
 		"proxy": []interface{}{
 			map[string]interface{}{
 				"alias":         "backend",
@@ -7751,9 +7755,9 @@ func (r *DisconnectedPlatformReconciler) updateConsolePluginCR(ctx context.Conte
 				"endpoint": map[string]interface{}{
 					"type": "Service",
 					"service": map[string]interface{}{
-						"name":      backendServiceName,
+						"name":      pluginName,
 						"namespace": architectNamespace,
-						"port":      int64(4000),
+						"port":      int64(9001),
 					},
 				},
 			},
