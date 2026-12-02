@@ -7142,6 +7142,13 @@ func makeBackendContainerBuilder(githubTokenSecretName, deploymentSide string, p
 				"name":  "PULL_SECRET_FILE",
 				"value": pullSecretMountPath + "/" + pullSecretKey,
 			},
+			// REGISTRY_AUTH_FILE is read by authAvailable() in the backend's
+			// operator scan logic. Without it the scan returns "Registry auth
+			// not configured" even though the pull secret is already mounted.
+			map[string]interface{}{
+				"name":  "REGISTRY_AUTH_FILE",
+				"value": pullSecretMountPath + "/" + pullSecretKey,
+			},
 			map[string]interface{}{
 				"name":  "OPENSHIFT_OPERATOR_MANAGED",
 				"value": "true",
