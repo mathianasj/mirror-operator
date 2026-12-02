@@ -39,6 +39,11 @@ export const CreateCollectionPipelineStep: React.FC = () => {
           ...state,
           docs: { ...state.docs, connectivity: 'connected' },
           mirrorOperatorPipeline: true,
+          // The backend requires release.confirmed and version.versionConfirmed
+          // before it will generate artifacts. The wizard has already captured
+          // the user's explicit channel/version selection, so mark both confirmed.
+          release: { ...state.release, confirmed: true },
+          version: { ...state.version, versionConfirmed: true },
           ...(state.updateChannels?.length > 0
             ? { platformChannels: state.updateChannels }
             : {}),
