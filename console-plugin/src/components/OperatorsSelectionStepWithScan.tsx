@@ -235,6 +235,15 @@ export const OperatorsSelectionStepWithScan: React.FC = () => {
     }
   };
 
+  // When scan results arrive, rebuild selected[] so defaultChannel is populated
+  // for operators that were chosen (via scenario or manually) before the scan
+  // completed. catalogOperators starts empty and fills in after each poll tick.
+  React.useEffect(() => {
+    if (Object.keys(catalogOperators).length > 0) {
+      updateOperatorState(selectionMode, selectedCatalogs, selectedOperators, selectedScenarios);
+    }
+  }, [catalogOperators]);
+
   const handleModeChange = (mode: 'catalogs' | 'packages') => {
     setSelectionMode(mode);
     updateOperatorState(mode, selectedCatalogs, selectedOperators, selectedScenarios);
