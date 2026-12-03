@@ -173,8 +173,12 @@ mkdir -p "$RHCOS_DIR"
 RHCOS_BASE=""
 
 # Step 1: Try the OCP-version-specific directory (exists for GA patch releases).
+# The mirror returns HTTP 200 with an HTML error body for paths that don't
+# exist, so -sf alone is not sufficient — we validate the content is an
+# actual checksum file (64-char hex + whitespace) rather than HTML.
 PINNED_BASE="https://mirror.openshift.com/pub/openshift-v4/dependencies/rhcos/${RHCOS_VERSION}/${OC_VERSION}"
-if curl -sf --max-time 10 "${PINNED_BASE}/sha256sum.txt" >/dev/null 2>&1; then
+PINNED_SUMS=$(curl -sL --max-time 10 "${PINNED_BASE}/sha256sum.txt" 2>/dev/null)
+if echo "$PINNED_SUMS" | grep -qP '^[0-9a-f]{64}\s+'; then
   echo "Using OCP-version-pinned RHCOS directory: ${OC_VERSION}"
   RHCOS_BASE="$PINNED_BASE"
 fi
@@ -197,7 +201,13 @@ echo "Downloading RHCOS live ISO for version $RHCOS_VERSION..."
 if ! curl -L -f "${RHCOS_BASE}/rhcos-live.x86_64.iso" \
   -o "$RHCOS_DIR/rhcos-live.x86_64.iso" 2>/dev/null; then
   echo "Unversioned filename not found, discovering versioned filename from rhcos-id.txt..."
-  RHCOS_FULL_VERSION=$(curl -sL -f "${RHCOS_BASE}/rhcos-id.txt" 2>/dev/null | tr -d '[:space:]')
+  # rhcos-id.txt contains a version token like "418.94.202501221327-0".
+  # The mirror returns HTTP 200 with HTML for missing paths, so validate
+  # the content looks like a version string (digits, dots, hyphens only).
+  RHCOS_FULL_VERSION=$(curl -sL --max-time 10 "${RHCOS_BASE}/rhcos-id.txt" 2>/dev/null | tr -d '[:space:]')
+  if ! echo "$RHCOS_FULL_VERSION" | grep -qP '^\d+[\d.\-]+$'; then
+    RHCOS_FULL_VERSION=""
+  fi
   if [ -z "$RHCOS_FULL_VERSION" ]; then
     echo "ERROR: Could not determine RHCOS version from ${RHCOS_BASE}/rhcos-id.txt"
     exit 1
