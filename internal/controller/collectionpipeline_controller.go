@@ -1243,6 +1243,9 @@ func (r *CollectionPipelineReconciler) injectMirrorOperator(configYAML, catalogO
 
 	pkg := PackageConfig{Name: mirrorOperatorPackage}
 	if channelOverride != "" {
+		// Set defaultChannel to the requested channel so oc-mirror does not
+		// complain that the catalog's native default channel was filtered out.
+		pkg.DefaultChannel = channelOverride
 		pkg.Channels = []ChannelConfig{{Name: channelOverride}}
 	}
 	config.Mirror.Operators = append(config.Mirror.Operators, OperatorConfig{
