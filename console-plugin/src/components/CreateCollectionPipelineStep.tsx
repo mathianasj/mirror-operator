@@ -35,6 +35,12 @@ export const CreateCollectionPipelineStep: React.FC = () => {
       setGenerating(true);
       setGenerateError(null);
       try {
+        // Normalise the channel to stable-X.Y format; ReleaseSelectionStep stores
+        // release.channel as the stripped number ("4.18") but the backend's
+        // Field Guide check requires the stable-<minor> form.
+        const rawChannel: string = state.version?.selectedChannel || state.release?.channel || '';
+        const stableChannel = rawChannel && !rawChannel.startsWith('stable-') ? `stable-${rawChannel}` : rawChannel;
+
         const stateForGenerate = {
           ...state,
           docs: { ...state.docs, connectivity: 'connected' },
@@ -43,7 +49,7 @@ export const CreateCollectionPipelineStep: React.FC = () => {
           // before it will generate artifacts. The wizard has already captured
           // the user's explicit channel/version selection, so mark both confirmed.
           release: { ...state.release, confirmed: true },
-          version: { ...state.version, versionConfirmed: true },
+          version: { ...state.version, versionConfirmed: true, selectedChannel: stableChannel },
           ...(state.updateChannels?.length > 0
             ? { platformChannels: state.updateChannels }
             : {}),
