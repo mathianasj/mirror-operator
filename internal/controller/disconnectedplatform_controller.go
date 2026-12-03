@@ -10094,25 +10094,35 @@ upload_sbom_to_tpa() {
     fi
   fi
 
-  local response
-  response=$(curl -s -w "\nHTTP_CODE:%{http_code}" -X POST \
-    -H "Authorization: Bearer $TPA_TOKEN" \
-    -H "Content-Type: application/json" \
-    -d @"$sbom_file" \
-    "https://$(params.tpa-host)/api/v2/sbom")
-  local http_code body
-  http_code=$(echo "$response" | grep "HTTP_CODE:" | cut -d: -f2)
-  body=$(echo "$response" | grep -v "HTTP_CODE:")
-  if [ "$http_code" = "200" ] || [ "$http_code" = "201" ]; then
-    echo "    -> Uploaded to TPA"
-    return 0
-  elif [ "$http_code" = "409" ]; then
-    echo "    -> Already exists in TPA (HTTP 409), skipping"
-    return 0
-  else
-    echo "    -> TPA upload failed (HTTP $http_code): $body"
-    return 1
-  fi
+  local max_attempts=3
+  local attempt=1
+  while [ "$attempt" -le "$max_attempts" ]; do
+    local response
+    response=$(curl -s -w "\nHTTP_CODE:%{http_code}" --max-time 120 -X POST \
+      -H "Authorization: Bearer $TPA_TOKEN" \
+      -H "Content-Type: application/json" \
+      -d @"$sbom_file" \
+      "https://$(params.tpa-host)/api/v2/sbom")
+    local http_code body
+    http_code=$(echo "$response" | grep "HTTP_CODE:" | cut -d: -f2)
+    body=$(echo "$response" | grep -v "HTTP_CODE:")
+    if [ "$http_code" = "200" ] || [ "$http_code" = "201" ]; then
+      echo "    -> Uploaded to TPA"
+      return 0
+    elif [ "$http_code" = "409" ]; then
+      echo "    -> Already exists in TPA (HTTP 409), skipping"
+      return 0
+    elif [ "$attempt" -lt "$max_attempts" ]; then
+      local wait_secs=$(( attempt * 15 ))
+      echo "    -> TPA upload failed (HTTP $http_code, attempt $attempt/$max_attempts), retrying in ${wait_secs}s..."
+      sleep "$wait_secs"
+      refresh_tpa_token
+      attempt=$(( attempt + 1 ))
+    else
+      echo "    -> TPA upload failed after $max_attempts attempts (HTTP $http_code): $body"
+      return 1
+    fi
+  done
 }
 
 # Post-process SBOM to set upstream source name and add intermediate destination annotation
