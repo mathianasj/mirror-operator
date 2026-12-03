@@ -7995,8 +7995,10 @@ func architectDeploymentSpec(name, image string, replicas int32, labels map[stri
 		"volumes": volumes,
 	}
 
-	// Add ServiceAccount for backend component
-	if component == "backend" {
+	// Add ServiceAccount for backend and console-plugin components.
+	// The console-plugin pod's sidecar makes direct Kubernetes API calls
+	// (e.g. GET collectionpipelines) so it needs the same RBAC as the backend.
+	if component == "backend" || component == "console-plugin" {
 		podSpec["serviceAccountName"] = "airgap-architect-backend"
 	}
 
