@@ -7646,11 +7646,11 @@ func consolePluginBackendSidecar(image, architectBackendSvcName string) map[stri
 		"resources": map[string]interface{}{
 			"requests": map[string]interface{}{
 				"cpu":    "50m",
-				"memory": "64Mi",
+				"memory": "128Mi",
 			},
 			"limits": map[string]interface{}{
 				"cpu":    "200m",
-				"memory": "256Mi",
+				"memory": "512Mi",
 			},
 		},
 		"livenessProbe": map[string]interface{}{
