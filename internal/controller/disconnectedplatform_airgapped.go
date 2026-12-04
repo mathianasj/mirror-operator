@@ -2345,8 +2345,43 @@ for f in "$MANIFEST_DIR"/itms-*.yaml; do
 done
 
 for f in "$MANIFEST_DIR"/cs-*.yaml; do
-  if [ -f "$f" ]; then
-    oc apply -f "$f" && echo "Applied CatalogSource: $(basename $f)"
+  [ -f "$f" ] || continue
+  oc apply -f "$f" && echo "Applied CatalogSource: $(basename $f)"
+
+  # oc-mirror v2 names CatalogSources like cs-redhat-operator-index-v4-18.
+  # OLM subscriptions expect the upstream standard names (redhat-operators,
+  # community-operators, certified-operators). Create alias CatalogSources
+  # so both the oc-mirror name and the standard name point to the same image,
+  # making operator subscriptions resolve without manual intervention.
+  cs_name=$(grep -m1 '^  name:' "$f" | awk '{print $2}' | tr -d '"')
+  cs_ns=$(grep -m1 '^  namespace:' "$f" | awk '{print $2}' | tr -d '"')
+  cs_image=$(grep -m1 '^\s*image:' "$f" | awk '{print $2}' | tr -d '"')
+  cs_ns="${cs_ns:-openshift-marketplace}"
+
+  alias_name=""
+  case "$cs_name" in
+    *redhat-operator-index*)   alias_name="redhat-operators" ;;
+    *community-operator-index*) alias_name="community-operators" ;;
+    *certified-operator-index*) alias_name="certified-operators" ;;
+  esac
+
+  if [ -n "$alias_name" ] && [ -n "$cs_image" ]; then
+    oc apply -f - <<EOY
+apiVersion: operators.coreos.com/v1alpha1
+kind: CatalogSource
+metadata:
+  name: $alias_name
+  namespace: $cs_ns
+spec:
+  sourceType: grpc
+  image: $cs_image
+  displayName: $alias_name
+  publisher: Red Hat
+  updateStrategy:
+    registryPoll:
+      interval: 1h
+EOY
+    echo "Created standard-name alias CatalogSource: $alias_name -> $cs_image"
   fi
 done
 

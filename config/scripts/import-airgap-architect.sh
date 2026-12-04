@@ -2176,6 +2176,61 @@ YAML
     fi
 }
 
+setup_airgap_pull_secret() {
+    local ps_file="${SCRIPT_DIR}/pull-secret.json"
+    if [ -f "${ps_file}" ]; then
+        log "✓ pull-secret.json already exists, skipping generation"
+        return 0
+    fi
+
+    # Find the existing container auth for the mirror registry
+    local auth_file
+    for candidate in \
+        "/run/user/$(id -u)/containers/auth.json" \
+        "${XDG_RUNTIME_DIR:-}/containers/auth.json" \
+        "${HOME}/.config/containers/auth.json" \
+        "/etc/containers/auth.json"; do
+        if [ -f "${candidate}" ]; then
+            auth_file="${candidate}"
+            break
+        fi
+    done
+
+    if [ -z "${auth_file}" ]; then
+        log "⚠ No container auth file found — pull-secret.json not created"
+        log "  The backend will start without a mounted pull secret"
+        return 0
+    fi
+
+    log "Building airgapped pull-secret.json from ${auth_file}..."
+    python3 - "${auth_file}" "${ps_file}" << 'PYEOF'
+import json, sys
+
+src, dst = sys.argv[1], sys.argv[2]
+existing = json.load(open(src))
+mirror_creds = existing.get("auths", {})
+if not mirror_creds:
+    print("No auths in source file, skipping")
+    sys.exit(0)
+
+# Use the first entry's credentials for all standard RH registry names.
+# IDMS/ITMS already redirects registry.redhat.io/* to the local mirror.
+mirror_entry = next(iter(mirror_creds.values()))
+combined = {
+    "auths": {
+        **mirror_creds,
+        "registry.redhat.io": mirror_entry,
+        "quay.io": mirror_entry,
+        "cloud.openshift.com": mirror_entry,
+        "registry.connect.redhat.com": mirror_entry,
+    }
+}
+json.dump(combined, open(dst, "w"), indent=2)
+print("Created " + dst + " with auths: " + ", ".join(combined["auths"].keys()))
+PYEOF
+    chmod 644 "${ps_file}" 2>/dev/null || true
+}
+
 start_containers() {
     log "Starting Airgap Architect containers..."
 
@@ -2268,6 +2323,13 @@ start_containers() {
     # inside the container. Mount a writable host directory there so it
     # survives container restarts and doesn't hit read-only container layers.
     mkdir -p "${DATA_DIR}/oi-cache"
+
+    # Build pull-secret.json for the airgapped backend.
+    # The backend requires credentials for at least one standard Red Hat registry
+    # (registry.redhat.io, quay.io, etc.) to pass its pull-secret validator.
+    # In an airgapped install all traffic is redirected to the mirror via IDMS/ITMS,
+    # so we map the mirror registry credentials to those standard names.
+    setup_airgap_pull_secret
 
     log "Starting backend container..."
     podman run -d \
@@ -2506,6 +2568,7 @@ check_storage_preflight() {
     local failed="false"
     local labels=()
     local paths=()
+    local thresholds=()
 
     # Estimate required space from archive size: each location needs roughly one
     # copy of the archives (extraction scratch, container cache, registry push).
@@ -2521,20 +2584,34 @@ check_storage_preflight() {
     local min_gb="${OC_MIRROR_MIN_FREE_GB:-${calculated_min_gb}}"
     [ "${min_gb}" -lt 10 ] && min_gb=10
 
+    # TMPDIR only holds oc-mirror's executable temp files, not image layers.
+    # On STIG/FIPS systems /tmp is a small dedicated partition (4–5 GB) and
+    # integer division rounds 4.5 GB down to 4 GB. Use a 2 GB floor so a
+    # typical STIG /tmp passes; apply the full estimate only when the user
+    # has explicitly pointed OC_MIRROR_TMPDIR elsewhere.
+    local tmpdir_min_gb=2
+    if [ -n "${OC_MIRROR_TMPDIR:-}" ]; then
+        tmpdir_min_gb="${min_gb}"
+    fi
+
     labels+=("oc-mirror TMPDIR")
     paths+=("${OC_MIRROR_TMPDIR:-${TMPDIR:-/tmp}}")
+    thresholds+=("${tmpdir_min_gb}")
 
     labels+=("oc-mirror image cache")
     paths+=("${OC_MIRROR_CACHE_DIR:-${HOME}/.local/share/containers}")
+    thresholds+=("${min_gb}")
 
     if [ -n "${MIRROR_REGISTRY_DATA_PATH:-}" ]; then
         labels+=("mirror-registry data")
         paths+=("${MIRROR_REGISTRY_DATA_PATH}")
+        thresholds+=("${min_gb}")
     fi
 
     log "=== Storage Preflight Check ==="
     if [ "${archives_size_gb}" -gt 0 ]; then
-        log "Archives: ${archives_size_gb}GB  →  requiring ${min_gb}GB free per location (${multiplier}× multiplier)"
+        log "Archives: ${archives_size_gb}GB  →  requiring ${min_gb}GB free per data location (${multiplier}× multiplier)"
+        log "TMPDIR minimum: ${tmpdir_min_gb}GB (set OC_MIRROR_TMPDIR to override)"
     else
         log "No archives found — requiring ${min_gb}GB free per location"
     fi
@@ -2543,6 +2620,7 @@ check_storage_preflight() {
     for i in "${!paths[@]}"; do
         local label="${labels[$i]}"
         local check_path="${paths[$i]}"
+        local need_gb="${thresholds[$i]}"
 
         # Walk up to nearest existing ancestor so df can measure the filesystem
         while [ ! -d "${check_path}" ] && [ "${check_path}" != "/" ]; do
@@ -2556,8 +2634,8 @@ check_storage_preflight() {
             continue
         fi
         local available_gb=$(( available_kb / 1024 / 1024 ))
-        if [ "${available_gb}" -lt "${min_gb}" ]; then
-            error "${label}: only ${available_gb}GB free at ${check_path} (need ${min_gb}GB)"
+        if [ "${available_gb}" -lt "${need_gb}" ]; then
+            error "${label}: only ${available_gb}GB free at ${check_path} (need ${need_gb}GB)"
             failed="true"
         else
             log "✓ ${label}: ${available_gb}GB free at ${check_path}"
@@ -2566,7 +2644,8 @@ check_storage_preflight() {
 
     if [ "${failed}" = "true" ]; then
         error "Storage preflight check failed — free up disk space before proceeding"
-        error "Override with OC_MIRROR_MIN_FREE_GB=<n> or OC_MIRROR_SPACE_MULTIPLIER=<n>"
+        error "Override with OC_MIRROR_MIN_FREE_GB=<n>, OC_MIRROR_SPACE_MULTIPLIER=<n>,"
+        error "or set OC_MIRROR_TMPDIR to a path with more space (e.g. a directory on /home)"
         exit 1
     fi
 }
@@ -2790,6 +2869,48 @@ mirror_to_registry() {
                     cs_files_found+=("${catalogsources_dir}/${cs_basename}")
                     log "✓ Copied CatalogSource file: ${cs_basename}"
                 done < <(find "${search_path}" -maxdepth 2 -type f -name "cs-*.yaml" 2>/dev/null)
+            fi
+        done
+
+        # Generate standard-name alias CatalogSources alongside the oc-mirror-generated ones.
+        # oc-mirror v2 names CatalogSources like cs-redhat-operator-index-v4-18, but OLM
+        # subscriptions expect the upstream standard names (redhat-operators, etc.).
+        # Writing alias files here means both the manual-apply path and any automated
+        # apply-manifests step will create CatalogSources with the expected names.
+        for cs_file in "${cs_files_found[@]}"; do
+            cs_basename=$(basename "${cs_file}" .yaml)
+            alias_name=""
+            case "${cs_basename}" in
+                *redhat-operator-index*)    alias_name="redhat-operators" ;;
+                *community-operator-index*) alias_name="community-operators" ;;
+                *certified-operator-index*) alias_name="certified-operators" ;;
+            esac
+            if [ -n "${alias_name}" ]; then
+                cs_image=$(grep -m1 '^\s*image:' "${cs_file}" | awk '{print $2}' | tr -d '"')
+                cs_ns=$(grep -m1 '^  namespace:' "${cs_file}" | awk '{print $2}' | tr -d '"')
+                cs_ns="${cs_ns:-openshift-marketplace}"
+                alias_file="${catalogsources_dir}/${alias_name}.yaml"
+                cat > "${alias_file}" << EOF
+apiVersion: operators.coreos.com/v1alpha1
+kind: CatalogSource
+metadata:
+  name: ${alias_name}
+  namespace: ${cs_ns}
+spec:
+  sourceType: grpc
+  image: ${cs_image}
+  displayName: ${alias_name}
+  publisher: Red Hat
+  updateStrategy:
+    registryPoll:
+      interval: 1h
+EOF
+                chmod 644 "${alias_file}"
+                if command -v chcon &>/dev/null; then
+                    chcon -t container_file_t "${alias_file}" 2>/dev/null || true
+                fi
+                cs_files_found+=("${alias_file}")
+                log "✓ Generated standard-name alias: ${alias_name} -> ${cs_image}"
             fi
         done
 
