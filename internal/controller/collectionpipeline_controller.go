@@ -645,6 +645,10 @@ func (r *CollectionPipelineReconciler) ensureConfigMap(ctx context.Context, pipe
 		log.FromContext(ctx).Error(err, "failed to inject RHCOS server image, continuing without it")
 	}
 
+	// Inject all operators that DisconnectedPlatform manages so they are
+	// mirrored alongside the OCP release and available on the airgapped cluster.
+	enrichedConfig = injectDisconnectedPlatformOperators(enrichedConfig)
+
 	// Inject architectures into platform config from spec.Architectures.
 	// The local OSUS graph only indexes by concrete arch (e.g. amd64), not "multi".
 	// oc-mirror defaults to arch=multi when unset, returning 0 results from local OSUS.
@@ -1363,6 +1367,111 @@ func (r *CollectionPipelineReconciler) extractOCPVersion(configYAML string) stri
 		}
 	}
 	return "latest"
+}
+
+// platformSubOperators lists every OLM package that DisconnectedPlatform manages
+// in connected mode (source: defaultOperators in disconnectedplatform_controller.go).
+// All come from the redhat-operator-index catalog.
+var platformSubOperators = []struct {
+	pkg     string
+	channel string
+}{
+	{pkg: "openshift-pipelines-operator-rh", channel: "latest"},
+	{pkg: "rhbk-operator", channel: "stable-v24"},
+	{pkg: "rhtas-operator", channel: "stable"},
+	{pkg: "rhtpa-operator", channel: "stable-v1.1"},
+	{pkg: "quay-operator", channel: "stable-3.13"},
+	{pkg: "cincinnati-operator", channel: "v1"},
+}
+
+// injectDisconnectedPlatformOperators adds all operator packages that
+// DisconnectedPlatform manages so they are mirrored alongside the OCP release.
+// The ACM channel is derived from the OCP minor (OCP 4.N → ACM release-2.(N-6)).
+// Existing packages in the catalog entry are left unchanged (idempotent).
+func injectDisconnectedPlatformOperators(configYAML string) string {
+	var config ImageSetConfiguration
+	if err := yaml.Unmarshal([]byte(configYAML), &config); err != nil {
+		return configYAML
+	}
+
+	// Derive major.minor from the first platform channel (e.g. "4.18")
+	ocpMinor := ""
+	if config.Mirror.Platform != nil && len(config.Mirror.Platform.Channels) > 0 {
+		ch := config.Mirror.Platform.Channels[0]
+		if ch.MinVersion != "" {
+			parts := strings.SplitN(ch.MinVersion, ".", 3)
+			if len(parts) >= 2 {
+				ocpMinor = parts[0] + "." + parts[1]
+			}
+		} else if ch.Name != "" {
+			if idx := strings.LastIndex(ch.Name, "-"); idx >= 0 {
+				ocpMinor = ch.Name[idx+1:]
+			}
+		}
+	}
+	if ocpMinor == "" {
+		return configYAML
+	}
+
+	catalogRef := fmt.Sprintf("registry.redhat.io/redhat/redhat-operator-index:v%s", ocpMinor)
+
+	// Collect packages already present in this catalog entry
+	existingPkgs := map[string]bool{}
+	catalogIdx := -1
+	for i, op := range config.Mirror.Operators {
+		if op.Catalog == catalogRef {
+			catalogIdx = i
+			for _, pkg := range op.Packages {
+				existingPkgs[pkg.Name] = true
+			}
+		}
+	}
+
+	var toInject []PackageConfig
+	for _, op := range platformSubOperators {
+		if !existingPkgs[op.pkg] {
+			toInject = append(toInject, PackageConfig{
+				Name:           op.pkg,
+				DefaultChannel: op.channel,
+				Channels:       []ChannelConfig{{Name: op.channel}},
+			})
+		}
+	}
+
+	// ACM channel: release-2.(OCP_minor-6), e.g. OCP 4.18 → release-2.12
+	if !existingPkgs["advanced-cluster-management"] {
+		parts := strings.SplitN(ocpMinor, ".", 2)
+		if len(parts) == 2 {
+			if minor, err := strconv.Atoi(parts[1]); err == nil && minor > 6 {
+				acmChannel := fmt.Sprintf("release-2.%d", minor-6)
+				toInject = append(toInject, PackageConfig{
+					Name:           "advanced-cluster-management",
+					DefaultChannel: acmChannel,
+					Channels:       []ChannelConfig{{Name: acmChannel}},
+				})
+			}
+		}
+	}
+
+	if len(toInject) == 0 {
+		return configYAML
+	}
+
+	if catalogIdx >= 0 {
+		config.Mirror.Operators[catalogIdx].Packages = append(
+			config.Mirror.Operators[catalogIdx].Packages, toInject...)
+	} else {
+		config.Mirror.Operators = append(config.Mirror.Operators, OperatorConfig{
+			Catalog:  catalogRef,
+			Packages: toInject,
+		})
+	}
+
+	enrichedYAML, err := yaml.Marshal(&config)
+	if err != nil {
+		return configYAML
+	}
+	return string(enrichedYAML)
 }
 
 // injectArchitectures sets platform.architectures in the ImageSetConfiguration YAML.
