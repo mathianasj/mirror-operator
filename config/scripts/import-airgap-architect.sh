@@ -2872,6 +2872,48 @@ mirror_to_registry() {
             fi
         done
 
+        # Generate standard-name alias CatalogSources alongside the oc-mirror-generated ones.
+        # oc-mirror v2 names CatalogSources like cs-redhat-operator-index-v4-18, but OLM
+        # subscriptions expect the upstream standard names (redhat-operators, etc.).
+        # Writing alias files here means both the manual-apply path and any automated
+        # apply-manifests step will create CatalogSources with the expected names.
+        for cs_file in "${cs_files_found[@]}"; do
+            cs_basename=$(basename "${cs_file}" .yaml)
+            alias_name=""
+            case "${cs_basename}" in
+                *redhat-operator-index*)    alias_name="redhat-operators" ;;
+                *community-operator-index*) alias_name="community-operators" ;;
+                *certified-operator-index*) alias_name="certified-operators" ;;
+            esac
+            if [ -n "${alias_name}" ]; then
+                cs_image=$(grep -m1 '^\s*image:' "${cs_file}" | awk '{print $2}' | tr -d '"')
+                cs_ns=$(grep -m1 '^  namespace:' "${cs_file}" | awk '{print $2}' | tr -d '"')
+                cs_ns="${cs_ns:-openshift-marketplace}"
+                alias_file="${catalogsources_dir}/${alias_name}.yaml"
+                cat > "${alias_file}" << EOF
+apiVersion: operators.coreos.com/v1alpha1
+kind: CatalogSource
+metadata:
+  name: ${alias_name}
+  namespace: ${cs_ns}
+spec:
+  sourceType: grpc
+  image: ${cs_image}
+  displayName: ${alias_name}
+  publisher: Red Hat
+  updateStrategy:
+    registryPoll:
+      interval: 1h
+EOF
+                chmod 644 "${alias_file}"
+                if command -v chcon &>/dev/null; then
+                    chcon -t container_file_t "${alias_file}" 2>/dev/null || true
+                fi
+                cs_files_found+=("${alias_file}")
+                log "✓ Generated standard-name alias: ${alias_name} -> ${cs_image}"
+            fi
+        done
+
         if [ ${#cs_files_found[@]} -eq 0 ]; then
             log "⚠ No CatalogSource files found"
         else
