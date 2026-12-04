@@ -2176,6 +2176,61 @@ YAML
     fi
 }
 
+setup_airgap_pull_secret() {
+    local ps_file="${SCRIPT_DIR}/pull-secret.json"
+    if [ -f "${ps_file}" ]; then
+        log "✓ pull-secret.json already exists, skipping generation"
+        return 0
+    fi
+
+    # Find the existing container auth for the mirror registry
+    local auth_file
+    for candidate in \
+        "/run/user/$(id -u)/containers/auth.json" \
+        "${XDG_RUNTIME_DIR:-}/containers/auth.json" \
+        "${HOME}/.config/containers/auth.json" \
+        "/etc/containers/auth.json"; do
+        if [ -f "${candidate}" ]; then
+            auth_file="${candidate}"
+            break
+        fi
+    done
+
+    if [ -z "${auth_file}" ]; then
+        log "⚠ No container auth file found — pull-secret.json not created"
+        log "  The backend will start without a mounted pull secret"
+        return 0
+    fi
+
+    log "Building airgapped pull-secret.json from ${auth_file}..."
+    python3 - "${auth_file}" "${ps_file}" << 'PYEOF'
+import json, sys
+
+src, dst = sys.argv[1], sys.argv[2]
+existing = json.load(open(src))
+mirror_creds = existing.get("auths", {})
+if not mirror_creds:
+    print("No auths in source file, skipping")
+    sys.exit(0)
+
+# Use the first entry's credentials for all standard RH registry names.
+# IDMS/ITMS already redirects registry.redhat.io/* to the local mirror.
+mirror_entry = next(iter(mirror_creds.values()))
+combined = {
+    "auths": {
+        **mirror_creds,
+        "registry.redhat.io": mirror_entry,
+        "quay.io": mirror_entry,
+        "cloud.openshift.com": mirror_entry,
+        "registry.connect.redhat.com": mirror_entry,
+    }
+}
+json.dump(combined, open(dst, "w"), indent=2)
+print("Created " + dst + " with auths: " + ", ".join(combined["auths"].keys()))
+PYEOF
+    chmod 644 "${ps_file}" 2>/dev/null || true
+}
+
 start_containers() {
     log "Starting Airgap Architect containers..."
 
@@ -2268,6 +2323,13 @@ start_containers() {
     # inside the container. Mount a writable host directory there so it
     # survives container restarts and doesn't hit read-only container layers.
     mkdir -p "${DATA_DIR}/oi-cache"
+
+    # Build pull-secret.json for the airgapped backend.
+    # The backend requires credentials for at least one standard Red Hat registry
+    # (registry.redhat.io, quay.io, etc.) to pass its pull-secret validator.
+    # In an airgapped install all traffic is redirected to the mirror via IDMS/ITMS,
+    # so we map the mirror registry credentials to those standard names.
+    setup_airgap_pull_secret
 
     log "Starting backend container..."
     podman run -d \
