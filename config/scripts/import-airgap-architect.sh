@@ -2506,6 +2506,7 @@ check_storage_preflight() {
     local failed="false"
     local labels=()
     local paths=()
+    local thresholds=()
 
     # Estimate required space from archive size: each location needs roughly one
     # copy of the archives (extraction scratch, container cache, registry push).
@@ -2521,20 +2522,33 @@ check_storage_preflight() {
     local min_gb="${OC_MIRROR_MIN_FREE_GB:-${calculated_min_gb}}"
     [ "${min_gb}" -lt 10 ] && min_gb=10
 
+    # TMPDIR only holds oc-mirror's executable temp files, not image layers.
+    # On STIG/FIPS systems /tmp is a small dedicated partition (4–5 GB).
+    # Use a 5 GB floor for the system-default TMPDIR; apply the full estimate
+    # only when the user has explicitly pointed OC_MIRROR_TMPDIR elsewhere.
+    local tmpdir_min_gb=5
+    if [ -n "${OC_MIRROR_TMPDIR:-}" ]; then
+        tmpdir_min_gb="${min_gb}"
+    fi
+
     labels+=("oc-mirror TMPDIR")
     paths+=("${OC_MIRROR_TMPDIR:-${TMPDIR:-/tmp}}")
+    thresholds+=("${tmpdir_min_gb}")
 
     labels+=("oc-mirror image cache")
     paths+=("${OC_MIRROR_CACHE_DIR:-${HOME}/.local/share/containers}")
+    thresholds+=("${min_gb}")
 
     if [ -n "${MIRROR_REGISTRY_DATA_PATH:-}" ]; then
         labels+=("mirror-registry data")
         paths+=("${MIRROR_REGISTRY_DATA_PATH}")
+        thresholds+=("${min_gb}")
     fi
 
     log "=== Storage Preflight Check ==="
     if [ "${archives_size_gb}" -gt 0 ]; then
-        log "Archives: ${archives_size_gb}GB  →  requiring ${min_gb}GB free per location (${multiplier}× multiplier)"
+        log "Archives: ${archives_size_gb}GB  →  requiring ${min_gb}GB free per data location (${multiplier}× multiplier)"
+        log "TMPDIR minimum: ${tmpdir_min_gb}GB (set OC_MIRROR_TMPDIR to override)"
     else
         log "No archives found — requiring ${min_gb}GB free per location"
     fi
@@ -2543,6 +2557,7 @@ check_storage_preflight() {
     for i in "${!paths[@]}"; do
         local label="${labels[$i]}"
         local check_path="${paths[$i]}"
+        local need_gb="${thresholds[$i]}"
 
         # Walk up to nearest existing ancestor so df can measure the filesystem
         while [ ! -d "${check_path}" ] && [ "${check_path}" != "/" ]; do
@@ -2556,8 +2571,8 @@ check_storage_preflight() {
             continue
         fi
         local available_gb=$(( available_kb / 1024 / 1024 ))
-        if [ "${available_gb}" -lt "${min_gb}" ]; then
-            error "${label}: only ${available_gb}GB free at ${check_path} (need ${min_gb}GB)"
+        if [ "${available_gb}" -lt "${need_gb}" ]; then
+            error "${label}: only ${available_gb}GB free at ${check_path} (need ${need_gb}GB)"
             failed="true"
         else
             log "✓ ${label}: ${available_gb}GB free at ${check_path}"
@@ -2566,7 +2581,8 @@ check_storage_preflight() {
 
     if [ "${failed}" = "true" ]; then
         error "Storage preflight check failed — free up disk space before proceeding"
-        error "Override with OC_MIRROR_MIN_FREE_GB=<n> or OC_MIRROR_SPACE_MULTIPLIER=<n>"
+        error "Override with OC_MIRROR_MIN_FREE_GB=<n>, OC_MIRROR_SPACE_MULTIPLIER=<n>,"
+        error "or set OC_MIRROR_TMPDIR to a path with more space (e.g. a directory on /home)"
         exit 1
     fi
 }
