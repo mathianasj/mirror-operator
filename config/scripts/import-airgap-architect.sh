@@ -2523,10 +2523,11 @@ check_storage_preflight() {
     [ "${min_gb}" -lt 10 ] && min_gb=10
 
     # TMPDIR only holds oc-mirror's executable temp files, not image layers.
-    # On STIG/FIPS systems /tmp is a small dedicated partition (4–5 GB).
-    # Use a 5 GB floor for the system-default TMPDIR; apply the full estimate
-    # only when the user has explicitly pointed OC_MIRROR_TMPDIR elsewhere.
-    local tmpdir_min_gb=5
+    # On STIG/FIPS systems /tmp is a small dedicated partition (4–5 GB) and
+    # integer division rounds 4.5 GB down to 4 GB. Use a 2 GB floor so a
+    # typical STIG /tmp passes; apply the full estimate only when the user
+    # has explicitly pointed OC_MIRROR_TMPDIR elsewhere.
+    local tmpdir_min_gb=2
     if [ -n "${OC_MIRROR_TMPDIR:-}" ]; then
         tmpdir_min_gb="${min_gb}"
     fi
