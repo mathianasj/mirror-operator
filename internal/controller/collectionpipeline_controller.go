@@ -1369,17 +1369,15 @@ func (r *CollectionPipelineReconciler) extractOCPVersion(configYAML string) stri
 	return "latest"
 }
 
-// platformSubOperators lists every OLM package that DisconnectedPlatform manages
-// in connected mode (source: defaultOperators in disconnectedplatform_controller.go).
-// All come from the redhat-operator-index catalog.
+// platformSubOperators lists the OLM packages that DisconnectedPlatform installs
+// on the AIRGAPPED cluster (source: airgappedOperators in disconnectedplatform_controller.go
+// plus ACM from reconcileAirgappedACM). RHBK, RHTAS, and RHTPA are connected-side
+// only (signing/SBOM/OIDC infrastructure) and are not mirrored here.
 var platformSubOperators = []struct {
 	pkg     string
 	channel string
 }{
 	{pkg: "openshift-pipelines-operator-rh", channel: "latest"},
-	{pkg: "rhbk-operator", channel: "stable-v24"},
-	{pkg: "rhtas-operator", channel: "stable"},
-	{pkg: "rhtpa-operator", channel: "stable-v1.1"},
 	{pkg: "quay-operator", channel: "stable-3.13"},
 	{pkg: "cincinnati-operator", channel: "v1"},
 }
