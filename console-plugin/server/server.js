@@ -390,10 +390,11 @@ app.get('/api/collections/:name/download/:artifactType', async (req, res) => {
     res.setHeader('Content-Disposition', `attachment; filename="${artifact.fileName}"`);
     const ac = new AbortController();
     req.on('close', () => ac.abort());
-    // Limit concurrency and part size so the in-flight buffer never exceeds
-    // ~128 MiB (4 parts × 32 MiB). The default (20 × 64 MiB = 1.28 GiB)
-    // OOMKills the sidecar for large bundles.
-    await streamS3ParallelDownload({ s3Client: artifact.s3Client, bucket: artifact.bucket, key: artifact.key, totalSize: artifact.size, output: res, signal: ac.signal, partSize: 32 * 1024 * 1024, concurrency: 4 });
+    // Cap in-flight buffer to ~128 MiB (8 parts × 16 MiB). The default
+    // (20 × 64 MiB = 1.28 GiB) OOMKills the sidecar for large bundles.
+    // 8 concurrent parts doubles the pipeline depth vs 4×32 MiB while
+    // keeping the same memory ceiling, improving throughput on latent endpoints.
+    await streamS3ParallelDownload({ s3Client: artifact.s3Client, bucket: artifact.bucket, key: artifact.key, totalSize: artifact.size, output: res, signal: ac.signal, partSize: 16 * 1024 * 1024, concurrency: 8 });
   } catch (err) {
     logger.error({ error: err.message }, 'Collection download failed');
     if (!res.headersSent) res.status(err.message.includes('not found') ? 404 : 500).json({ error: err.message });
