@@ -13,7 +13,7 @@ import {
   streamChunkToUploadPod, triggerAssembly, createPvc, deletePvc, listPvcs,
 } from './uploadPod.js';
 import { extractImageSetConfigFromTar } from './tarImageSetExtractor.js';
-import { generateCollectionDownloadUrls, resolveCollectionArtifact, streamS3ParallelDownload } from './s3Client.js';
+import { generateCollectionDownloadUrls, resolveCollectionArtifact, streamS3ParallelDownload, generatePresignedUrl } from './s3Client.js';
 
 // logger is the default pino export from logger.js
 const app = express();
@@ -385,18 +385,18 @@ app.get('/api/collections/:name/download/:artifactType', async (req, res) => {
   if (!['bundle', 'signature'].includes(artifactType)) return res.status(400).json({ error: "artifactType must be 'bundle' or 'signature'" });
   try {
     const artifact = await resolveCollectionArtifact({ collectionName: name, artifactType });
-    res.setHeader('Content-Type', artifact.contentType);
-    res.setHeader('Content-Length', artifact.size);
-    res.setHeader('Content-Disposition', `attachment; filename="${artifact.fileName}"`);
-    const ac = new AbortController();
-    req.on('close', () => ac.abort());
-    // Cap in-flight buffer to ~128 MiB (8 parts × 16 MiB). The default
-    // (20 × 64 MiB = 1.28 GiB) OOMKills the sidecar for large bundles.
-    // 8 concurrent parts doubles the pipeline depth vs 4×32 MiB while
-    // keeping the same memory ceiling, improving throughput on latent endpoints.
-    await streamS3ParallelDownload({ s3Client: artifact.s3Client, bucket: artifact.bucket, key: artifact.key, totalSize: artifact.size, output: res, signal: ac.signal, partSize: 16 * 1024 * 1024, concurrency: 8 });
+    // Redirect the browser to a presigned S3 URL so the sidecar never buffers
+    // the bundle in memory (previous proxy approach caused OOMKills for large bundles).
+    const presignedUrl = await generatePresignedUrl({
+      bucket: artifact.bucket,
+      key: artifact.key,
+      client: artifact.s3Client,
+      expiresIn: 3600,
+      fileName: artifact.fileName,
+    });
+    res.redirect(302, presignedUrl);
   } catch (err) {
-    logger.error({ error: err.message }, 'Collection download failed');
+    logger.error({ error: err.message }, 'Collection download redirect failed');
     if (!res.headersSent) res.status(err.message.includes('not found') ? 404 : 500).json({ error: err.message });
   }
 });
