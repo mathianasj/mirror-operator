@@ -251,14 +251,19 @@ export const CollectionPipelineDetail: React.FC = () => {
       const signatureKey = Object.keys(urls).find(key => key.endsWith('.sig'));
 
       const bundleEntry = bundleKey ? urls[bundleKey] : undefined;
+      const signatureEntry = signatureKey ? urls[signatureKey] : undefined;
 
+      // Use the presigned S3 URL directly so the browser downloads from S3
+      // rather than routing through the console proxy (which can follow the
+      // redirect internally and fail for large files).
       setDownloadUrls({
-        bundle: bundleKey ? `${proxyBase}/api/collections/${name}/download/bundle` : undefined,
+        bundle: typeof bundleEntry === 'object' ? bundleEntry?.url : undefined,
         bundleSize: typeof bundleEntry === 'object' ? bundleEntry?.size : undefined,
-        signature: signatureKey ? `${proxyBase}/api/collections/${name}/download/signature` : undefined,
+        signature: typeof signatureEntry === 'object' ? signatureEntry?.url : undefined,
       });
     } catch (err: any) {
       console.error('Failed to fetch download URLs:', err);
+      // Fall back to the proxy endpoint if URL generation fails entirely.
       setDownloadUrls({
         bundle: `${proxyBase}/api/collections/${name}/download/bundle`,
         signature: `${proxyBase}/api/collections/${name}/download/signature`,
