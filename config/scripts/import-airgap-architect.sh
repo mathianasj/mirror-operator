@@ -1036,14 +1036,33 @@ update_container_config() {
 
     log "Updating container-specific config with latest paths..."
 
+    # Ensure host config has caCertPath if the CA cert file exists but the
+    # field was never written (e.g. install ran before the CA was copied).
+    if [ -f "${DATA_DIR}/mirror-registry-ca.pem" ]; then
+        python3 - "${DATA_DIR}/mirror-registry-config.json" "${DATA_DIR}/mirror-registry-ca.pem" << 'PYEOF'
+import json, sys
+path, ca = sys.argv[1], sys.argv[2]
+cfg = json.load(open(path))
+if cfg.get('caCertPath') != ca:
+    cfg['caCertPath'] = ca
+    json.dump(cfg, open(path, 'w'), indent=2)
+    print(f'  Added caCertPath to {path}')
+PYEOF
+    fi
+
     # Start with a copy of the host config
     cp "${DATA_DIR}/mirror-registry-config.json" "${DATA_DIR}/mirror-registry-config-container.json"
 
-    # Update CA cert path to container path if CA exists
+    # Update CA cert path to the container-internal path
     if [ -f "${DATA_DIR}/mirror-registry-ca.pem" ]; then
-        sed -i.bak "s|\"caCertPath\": *\"[^\"]*\"|\"caCertPath\": \"/data/data/mirror-registry-ca.pem\"|g" \
-            "${DATA_DIR}/mirror-registry-config-container.json"
-        rm -f "${DATA_DIR}/mirror-registry-config-container.json.bak"
+        python3 - "${DATA_DIR}/mirror-registry-config-container.json" << 'PYEOF'
+import json, sys
+path = sys.argv[1]
+cfg = json.load(open(path))
+cfg['caCertPath'] = '/data/data/mirror-registry-ca.pem'
+json.dump(cfg, open(path, 'w'), indent=2)
+PYEOF
+        log "  Set caCertPath in container config"
     fi
 
     # Add or update IDMS path if file exists
@@ -2334,6 +2353,13 @@ start_containers() {
     setup_airgap_pull_secret
 
     log "Starting backend container..."
+    local pull_secret_mount=()
+    if [ -f "${SCRIPT_DIR}/pull-secret.json" ]; then
+        pull_secret_mount=(-v "${SCRIPT_DIR}/pull-secret.json:/opt/app-root/src/.openshift/.dockerconfigjson:ro")
+        log "Mounting pull-secret.json into backend container"
+    else
+        log "⚠ pull-secret.json not found — backend will start without a pull secret"
+    fi
     podman run -d \
         --name airgap-architect-backend \
         --replace \
@@ -2355,6 +2381,7 @@ start_containers() {
         --network host \
         -v "${SCRIPT_DIR}:/data" \
         -v "${DATA_DIR}/oi-cache:/opt/app-root/src/.cache/agent" \
+        "${pull_secret_mount[@]}" \
         --stop-timeout 3 \
         "${BACKEND_IMAGE}"
 
@@ -2424,6 +2451,9 @@ restart_containers() {
 
     configure_podman_ipv6
 
+    # Ensure pull-secret.json exists; create it from container auth if missing.
+    setup_airgap_pull_secret
+
     # Reload images from tarballs if they have been replaced with custom/patched
     # versions. Place updated tarballs in BUNDLE_DIR as:
     #   airgap-architect-frontend.tar.gz
@@ -2444,6 +2474,13 @@ restart_containers() {
     fi
 
     log "Starting backend container..."
+    local pull_secret_mount=()
+    if [ -f "${SCRIPT_DIR}/pull-secret.json" ]; then
+        pull_secret_mount=(-v "${SCRIPT_DIR}/pull-secret.json:/opt/app-root/src/.openshift/.dockerconfigjson:ro")
+        log "Mounting pull-secret.json into backend container"
+    else
+        log "⚠ pull-secret.json not found — backend will start without a pull secret"
+    fi
     podman run -d \
         --name airgap-architect-backend \
         --replace \
@@ -2465,6 +2502,7 @@ restart_containers() {
         --network host \
         -v "${SCRIPT_DIR}:/data" \
         -v "${DATA_DIR}/oi-cache:/opt/app-root/src/.cache/agent" \
+        "${pull_secret_mount[@]}" \
         --stop-timeout 3 \
         "${BACKEND_IMAGE}"
 
