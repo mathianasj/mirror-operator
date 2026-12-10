@@ -2334,6 +2334,13 @@ start_containers() {
     setup_airgap_pull_secret
 
     log "Starting backend container..."
+    local pull_secret_mount=()
+    if [ -f "${SCRIPT_DIR}/pull-secret.json" ]; then
+        pull_secret_mount=(-v "${SCRIPT_DIR}/pull-secret.json:/opt/app-root/src/.openshift/.dockerconfigjson:ro")
+        log "Mounting pull-secret.json into backend container"
+    else
+        log "⚠ pull-secret.json not found — backend will start without a pull secret"
+    fi
     podman run -d \
         --name airgap-architect-backend \
         --replace \
@@ -2355,6 +2362,7 @@ start_containers() {
         --network host \
         -v "${SCRIPT_DIR}:/data" \
         -v "${DATA_DIR}/oi-cache:/opt/app-root/src/.cache/agent" \
+        "${pull_secret_mount[@]}" \
         --stop-timeout 3 \
         "${BACKEND_IMAGE}"
 
@@ -2424,6 +2432,9 @@ restart_containers() {
 
     configure_podman_ipv6
 
+    # Ensure pull-secret.json exists; create it from container auth if missing.
+    setup_airgap_pull_secret
+
     # Reload images from tarballs if they have been replaced with custom/patched
     # versions. Place updated tarballs in BUNDLE_DIR as:
     #   airgap-architect-frontend.tar.gz
@@ -2444,6 +2455,13 @@ restart_containers() {
     fi
 
     log "Starting backend container..."
+    local pull_secret_mount=()
+    if [ -f "${SCRIPT_DIR}/pull-secret.json" ]; then
+        pull_secret_mount=(-v "${SCRIPT_DIR}/pull-secret.json:/opt/app-root/src/.openshift/.dockerconfigjson:ro")
+        log "Mounting pull-secret.json into backend container"
+    else
+        log "⚠ pull-secret.json not found — backend will start without a pull secret"
+    fi
     podman run -d \
         --name airgap-architect-backend \
         --replace \
@@ -2465,6 +2483,7 @@ restart_containers() {
         --network host \
         -v "${SCRIPT_DIR}:/data" \
         -v "${DATA_DIR}/oi-cache:/opt/app-root/src/.cache/agent" \
+        "${pull_secret_mount[@]}" \
         --stop-timeout 3 \
         "${BACKEND_IMAGE}"
 
