@@ -1036,14 +1036,33 @@ update_container_config() {
 
     log "Updating container-specific config with latest paths..."
 
+    # Ensure host config has caCertPath if the CA cert file exists but the
+    # field was never written (e.g. install ran before the CA was copied).
+    if [ -f "${DATA_DIR}/mirror-registry-ca.pem" ]; then
+        python3 - "${DATA_DIR}/mirror-registry-config.json" "${DATA_DIR}/mirror-registry-ca.pem" << 'PYEOF'
+import json, sys
+path, ca = sys.argv[1], sys.argv[2]
+cfg = json.load(open(path))
+if cfg.get('caCertPath') != ca:
+    cfg['caCertPath'] = ca
+    json.dump(cfg, open(path, 'w'), indent=2)
+    print(f'  Added caCertPath to {path}')
+PYEOF
+    fi
+
     # Start with a copy of the host config
     cp "${DATA_DIR}/mirror-registry-config.json" "${DATA_DIR}/mirror-registry-config-container.json"
 
-    # Update CA cert path to container path if CA exists
+    # Update CA cert path to the container-internal path
     if [ -f "${DATA_DIR}/mirror-registry-ca.pem" ]; then
-        sed -i.bak "s|\"caCertPath\": *\"[^\"]*\"|\"caCertPath\": \"/data/data/mirror-registry-ca.pem\"|g" \
-            "${DATA_DIR}/mirror-registry-config-container.json"
-        rm -f "${DATA_DIR}/mirror-registry-config-container.json.bak"
+        python3 - "${DATA_DIR}/mirror-registry-config-container.json" << 'PYEOF'
+import json, sys
+path = sys.argv[1]
+cfg = json.load(open(path))
+cfg['caCertPath'] = '/data/data/mirror-registry-ca.pem'
+json.dump(cfg, open(path, 'w'), indent=2)
+PYEOF
+        log "  Set caCertPath in container config"
     fi
 
     # Add or update IDMS path if file exists
