@@ -134,6 +134,8 @@ Environment Variables:
     OC_MIRROR_CACHE_DIR           Container image cache root for oc-mirror; sets XDG_DATA_HOME so images are cached under this path instead of ~/.local/share/containers
     OC_MIRROR_MIN_FREE_GB         Override minimum free disk space in GB required per location (default: archive size × OC_MIRROR_SPACE_MULTIPLIER, floor 10GB)
     OC_MIRROR_SPACE_MULTIPLIER    Multiplier applied to archive size to estimate required free space per location (default: 3)
+    OC_MIRROR_MAX_RETRIES         Number of oc-mirror attempts before giving up (default: 3)
+    OC_MIRROR_RETRY_DELAY         Seconds to wait before the first retry; doubles on each subsequent retry (default: 30)
     STIG_MODE                     "auto" (detect), "true" (force), "false" (disable) [default: auto]
     MIRROR_REGISTRY_INSTALL       "prompt" (interactive), "true" (auto-install), "false" (skip) [default: prompt]
     MIRROR_REGISTRY_INSTALL_DIR   Executable installer directory (auto-selects /opt/airgap-architect/mirror-registry-install if data is noexec)
@@ -2788,7 +2790,26 @@ mirror_to_registry() {
     # Redirect container image cache if OC_MIRROR_CACHE_DIR is set
     [ -n "${OC_MIRROR_CACHE_DIR:-}" ] && export XDG_DATA_HOME="${OC_MIRROR_CACHE_DIR}"
     cd "${work_dir}"
-    if TMPDIR="$OC_MIRROR_TMPDIR" oc-mirror --v2 --from "file://${archives_dir}" --config "${imageset_config}" ${oc_mirror_args} "docker://${registry_url}"; then
+
+    local oc_mirror_ok=false
+    local attempt=1
+    local max_attempts="${OC_MIRROR_MAX_RETRIES:-3}"
+    local retry_delay="${OC_MIRROR_RETRY_DELAY:-30}"
+    while [ $attempt -le $max_attempts ]; do
+        if [ $attempt -gt 1 ]; then
+            log "oc-mirror attempt ${attempt}/${max_attempts}: waiting ${retry_delay}s before retry (transient registry error)..."
+            sleep "$retry_delay"
+            retry_delay=$((retry_delay * 2))
+        fi
+        if TMPDIR="$OC_MIRROR_TMPDIR" oc-mirror --v2 --from "file://${archives_dir}" --config "${imageset_config}" ${oc_mirror_args} "docker://${registry_url}"; then
+            oc_mirror_ok=true
+            break
+        fi
+        log "⚠ oc-mirror attempt ${attempt}/${max_attempts} failed"
+        attempt=$((attempt + 1))
+    done
+
+    if [ "${oc_mirror_ok}" = true ]; then
         log "✓ Successfully mirrored images to ${registry_url}"
 
         # Find and copy IDMS/ITMS files from oc-mirror output
@@ -2945,7 +2966,7 @@ EOF
             log ""
         fi
     else
-        error "oc-mirror failed"
+        error "oc-mirror failed after ${max_attempts} attempt(s)"
         return 1
     fi
 
