@@ -212,8 +212,10 @@ var _ = Describe("Integration: Airgapped Cross-Operator Chains", func() {
 			ensureNS(architectNamespace)
 			ensureNS("openshift-marketplace")
 			ensureNS("open-cluster-management")
+			ensureNS("openshift-config")
 			ensureNS("multicluster-engine")
 			ensurePullSecret(architectNamespace)
+			ensurePullSecret("openshift-config")
 
 			platform := buildACMPlatform(name)
 			Expect(k8sClient.Create(ctx, platform)).To(Succeed())
@@ -306,8 +308,10 @@ var _ = Describe("Integration: Airgapped Cross-Operator Chains", func() {
 			ensureNS(architectNamespace)
 			ensureNS("openshift-marketplace")
 			ensureNS("open-cluster-management")
+			ensureNS("openshift-config")
 			ensureNS("multicluster-engine")
 			ensurePullSecret(architectNamespace)
+			ensurePullSecret("openshift-config")
 
 			// Delete any pre-existing AgentServiceConfig from prior tests
 			existingASC := &unstructured.Unstructured{}
@@ -370,8 +374,10 @@ var _ = Describe("Integration: Airgapped Cross-Operator Chains", func() {
 			ensureNS(architectNamespace)
 			ensureNS("openshift-marketplace")
 			ensureNS("open-cluster-management")
+			ensureNS("openshift-config")
 			ensureNS("multicluster-engine")
 			ensurePullSecret(architectNamespace)
+			ensurePullSecret("openshift-config")
 
 			platform := buildACMPlatform(name)
 			// Add a second version
@@ -416,8 +422,10 @@ var _ = Describe("Integration: Airgapped Cross-Operator Chains", func() {
 			ensureNS(architectNamespace)
 			ensureNS("openshift-marketplace")
 			ensureNS("open-cluster-management")
+			ensureNS("openshift-config")
 			ensureNS("multicluster-engine")
 			ensurePullSecret(architectNamespace)
+			ensurePullSecret("openshift-config")
 
 			platform := buildACMPlatform(name)
 			Expect(k8sClient.Create(ctx, platform)).To(Succeed())
@@ -460,8 +468,10 @@ var _ = Describe("Integration: Airgapped Cross-Operator Chains", func() {
 			ensureNS(architectNamespace)
 			ensureNS("openshift-marketplace")
 			ensureNS("open-cluster-management")
+			ensureNS("openshift-config")
 			ensureNS("multicluster-engine")
 			ensurePullSecret(architectNamespace)
+			ensurePullSecret("openshift-config")
 
 			// Pre-create Provisioning CR with non-desired state
 			provisioning := newUnstructuredObj("metal3.io", "v1alpha1", "Provisioning", "provisioning-configuration", "")
@@ -501,8 +511,10 @@ var _ = Describe("Integration: Airgapped Cross-Operator Chains", func() {
 			ensureNS(architectNamespace)
 			ensureNS("openshift-marketplace")
 			ensureNS("open-cluster-management")
+			ensureNS("openshift-config")
 			ensureNS("multicluster-engine")
 			ensurePullSecret(architectNamespace)
+			ensurePullSecret("openshift-config")
 
 			// Delete provisioning-configuration if it exists from a previous test
 			existingProv := newUnstructuredObj("metal3.io", "v1alpha1", "Provisioning", "provisioning-configuration", "")
@@ -704,8 +716,10 @@ var _ = Describe("Integration: Airgapped Cross-Operator Chains", func() {
 			ensureNS(architectNamespace)
 			ensureNS("openshift-marketplace")
 			ensureNS("open-cluster-management")
+			ensureNS("openshift-config")
 			ensureNS("multicluster-engine")
 			ensurePullSecret(architectNamespace)
+			ensurePullSecret("openshift-config")
 
 			platform := buildACMPlatform(name)
 			Expect(k8sClient.Create(ctx, platform)).To(Succeed())
@@ -743,9 +757,11 @@ var _ = Describe("Integration: Airgapped Cross-Operator Chains", func() {
 			ensureNS(architectNamespace)
 			ensureNS("openshift-marketplace")
 			ensureNS("open-cluster-management")
+			ensureNS("openshift-config")
 			ensureNS("multicluster-engine")
 			ensureNS("openshift-update-service")
 			ensurePullSecret(architectNamespace)
+			ensurePullSecret("openshift-config")
 
 			// Clean up any resources from prior tests
 			for _, res := range []struct{ group, version, kind, name, ns string }{

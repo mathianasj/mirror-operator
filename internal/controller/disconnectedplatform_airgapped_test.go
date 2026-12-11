@@ -1292,8 +1292,13 @@ var _ = Describe("DisconnectedPlatform Airgapped", func() {
 					},
 				},
 			}
+			srcSecret := &corev1.Secret{
+				ObjectMeta: metav1.ObjectMeta{Name: "pull-secret", Namespace: "openshift-config"},
+				Type:       corev1.SecretTypeDockerConfigJson,
+				Data:       map[string][]byte{".dockerconfigjson": []byte(`{"auths":{}}`)},
+			}
 			r := &DisconnectedPlatformReconciler{
-				Client: fake.NewClientBuilder().WithScheme(testScheme).Build(),
+				Client: fake.NewClientBuilder().WithScheme(testScheme).WithObjects(srcSecret).Build(),
 				Scheme: testScheme,
 			}
 			err := r.ensureMultiClusterHub(ctx, platform)
@@ -1325,8 +1330,13 @@ var _ = Describe("DisconnectedPlatform Airgapped", func() {
 					},
 				},
 			}
+			customSecret := &corev1.Secret{
+				ObjectMeta: metav1.ObjectMeta{Name: "custom-secret", Namespace: "openshift-config"},
+				Type:       corev1.SecretTypeDockerConfigJson,
+				Data:       map[string][]byte{".dockerconfigjson": []byte(`{"auths":{}}`)},
+			}
 			r := &DisconnectedPlatformReconciler{
-				Client: fake.NewClientBuilder().WithScheme(testScheme).Build(),
+				Client: fake.NewClientBuilder().WithScheme(testScheme).WithObjects(customSecret).Build(),
 				Scheme: testScheme,
 			}
 			err := r.ensureMultiClusterHub(ctx, platform)
