@@ -1436,16 +1436,27 @@ func injectDisconnectedPlatformOperators(configYAML string) string {
 		}
 	}
 
-	// ACM channel: release-2.(OCP_minor-6), e.g. OCP 4.18 → release-2.12
-	if !existingPkgs["advanced-cluster-management"] {
-		parts := strings.SplitN(ocpMinor, ".", 2)
-		if len(parts) == 2 {
-			if minor, err := strconv.Atoi(parts[1]); err == nil && minor > 6 {
+	// ACM + MCE channels derived from OCP minor:
+	//   ACM: release-2.(OCP_minor-6)  e.g. OCP 4.18 → release-2.12
+	//   MCE: stable-2.(OCP_minor-11) e.g. OCP 4.18 → stable-2.7
+	// MCE is a required dependency of ACM — both must be in the catalog.
+	parts := strings.SplitN(ocpMinor, ".", 2)
+	if len(parts) == 2 {
+		if minor, err := strconv.Atoi(parts[1]); err == nil && minor > 6 {
+			if !existingPkgs["advanced-cluster-management"] {
 				acmChannel := fmt.Sprintf("release-2.%d", minor-6)
 				toInject = append(toInject, PackageConfig{
 					Name:           "advanced-cluster-management",
 					DefaultChannel: acmChannel,
 					Channels:       []ChannelConfig{{Name: acmChannel}},
+				})
+			}
+			if !existingPkgs["multicluster-engine"] && minor > 11 {
+				mceChannel := fmt.Sprintf("stable-2.%d", minor-11)
+				toInject = append(toInject, PackageConfig{
+					Name:           "multicluster-engine",
+					DefaultChannel: mceChannel,
+					Channels:       []ChannelConfig{{Name: mceChannel}},
 				})
 			}
 		}
