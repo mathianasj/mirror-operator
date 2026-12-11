@@ -933,6 +933,15 @@ func (r *DisconnectedPlatformReconciler) ensureMultiClusterHub(ctx context.Conte
 
 	mch.Object["spec"] = spec
 
+	// MCH looks up imagePullSecret in its own namespace; copy it there first.
+	pullSecretName, _, _ := unstructured.NestedString(spec, "imagePullSecret")
+	if pullSecretName == "" {
+		pullSecretName = "pull-secret"
+	}
+	if err := r.ensurePullSecretInNamespace(ctx, pullSecretName, "openshift-config", "open-cluster-management"); err != nil {
+		return fmt.Errorf("failed to ensure pull-secret in open-cluster-management: %w", err)
+	}
+
 	if err := r.Create(ctx, mch); err != nil {
 		return fmt.Errorf("failed to create MultiClusterHub: %w", err)
 	}
@@ -2426,4 +2435,35 @@ func (r *DisconnectedPlatformReconciler) reconcileMirrorRegistry(ctx context.Con
 		Scheme: r.Scheme,
 	}
 	return mgr.Reconcile(ctx, platform)
+}
+
+// ensurePullSecretInNamespace copies a secret from sourceNamespace to targetNamespace,
+// creating or updating it as needed. Used to propagate pull-secret to operator namespaces
+// that look it up locally (e.g. open-cluster-management for MultiClusterHub).
+func (r *DisconnectedPlatformReconciler) ensurePullSecretInNamespace(ctx context.Context, name, sourceNamespace, targetNamespace string) error {
+	src := &corev1.Secret{}
+	if err := r.Get(ctx, client.ObjectKey{Name: name, Namespace: sourceNamespace}, src); err != nil {
+		return fmt.Errorf("get %s/%s: %w", sourceNamespace, name, err)
+	}
+
+	dst := &corev1.Secret{}
+	err := r.Get(ctx, client.ObjectKey{Name: name, Namespace: targetNamespace}, dst)
+	if err == nil {
+		// Already exists — nothing to do unless data differs.
+		return nil
+	}
+	if !apierrors.IsNotFound(err) {
+		return fmt.Errorf("get %s/%s: %w", targetNamespace, name, err)
+	}
+
+	dst = &corev1.Secret{
+		ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: targetNamespace},
+		Data:       src.Data,
+		Type:       src.Type,
+	}
+	if err := r.Create(ctx, dst); err != nil && !apierrors.IsAlreadyExists(err) {
+		return fmt.Errorf("create %s/%s: %w", targetNamespace, name, err)
+	}
+	log.FromContext(ctx).Info("Copied pull-secret to namespace", "name", name, "namespace", targetNamespace)
+	return nil
 }
