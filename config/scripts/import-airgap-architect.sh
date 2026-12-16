@@ -1989,35 +1989,14 @@ setup_bootstrap_manifests() {
     local ca_cert_path
     ca_cert_path=$(_host_path "$(python3 -c "import sys,json; print(json.load(open('${config_file}')).get('caCertPath',''))" 2>/dev/null || true)")
 
-    # Extract intermediate registry image URLs from the bundled imageset-config.yaml.
-    # The collection pipeline pushes rhcos-server and graph-image to the connected-side
-    # Quay (the "intermediate registry"). oc-mirror records those URLs as IDMS sources
-    # so the airgapped cluster can rewrite pulls to whatever mirror is active.
-    # Setting these as explicit overrides in the bootstrap CR ensures the operator uses
-    # the IDMS-rewritable source URL instead of constructing a mirror-specific path.
-    local rhcos_image_url=""
-    local graph_image_url=""
-    if [ -f "${SCRIPT_DIR}/imageset-config.yaml" ]; then
-        rhcos_image_url=$(python3 -c "
-import yaml, sys
-try:
-    cfg = yaml.safe_load(open('${SCRIPT_DIR}/imageset-config.yaml'))
-    for img in (cfg.get('mirror') or {}).get('additionalImages') or []:
-        name = img.get('name', '')
-        if '/rhcos-server:' in name:
-            print(name)
-            break
-except Exception:
-    pass
-" 2>/dev/null || true)
-        # Derive graph-image URL from the same intermediate registry base
-        if [ -n "${rhcos_image_url}" ]; then
-            local intermediate_base="${rhcos_image_url%/rhcos-server:*}"
-            graph_image_url="${intermediate_base}/openshift/graph-image:latest"
-        fi
-    fi
-    log "RHCOS server image:  ${rhcos_image_url:-<not found in imageset-config>}"
-    log "Graph-data image:    ${graph_image_url:-<derived from rhcos base>}"
+    # Build direct bastion-mirror image paths for the bootstrap CR overrides.
+    # oc-mirror stores OCP content (graph-image, release-images) at <host>/openshift/...
+    # and custom content (rhcos-server) at <host>/mirror/... — both without IDMS
+    # rewriting, pointing directly at the bastion's mirror registry.
+    local rhcos_image_url="${registry_fqdn}/mirror/rhcos-server:${ocp_minor:-latest}"
+    local graph_image_url="${registry_fqdn}/openshift/graph-image:latest"
+    log "RHCOS server image:  ${rhcos_image_url}"
+    log "Graph-data image:    ${graph_image_url}"
 
     # IDMS/ITMS/CatalogSource paths from mirror-registry-config
     local idms_path itms_path catalog_paths
@@ -2208,7 +2187,9 @@ YAML
         done <<< "${catalog_paths}"
     fi
 
-    # CA cert ConfigMap for operator pod trust
+    # CA cert ConfigMap for operator pod trust.
+    # Includes "updateservice-registry" key required by the OSUS operator
+    # to inject the CA cert into graph-builder pods.
     if [ -f "${ca_cert_path}" ]; then
         local ca_content
         ca_content=$(cat "${ca_cert_path}")
@@ -2220,6 +2201,8 @@ metadata:
   namespace: openshift-config
 data:
   ca-bundle.crt: |
+$(echo "${ca_content}" | sed 's/^/    /')
+  updateservice-registry: |
 $(echo "${ca_content}" | sed 's/^/    /')
 YAML
         log "Wrote 99-mirror-registry-ca.yaml"

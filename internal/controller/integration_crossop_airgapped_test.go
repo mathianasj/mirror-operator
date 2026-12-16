@@ -577,10 +577,10 @@ var _ = Describe("Integration: Airgapped Cross-Operator Chains", func() {
 			Expect(err).NotTo(HaveOccurred(), "UpdateService should be created")
 
 			graphDataImage, _, _ := unstructured.NestedString(us.Object, "spec", "graphDataImage")
-			Expect(graphDataImage).To(Equal("registry.airgapped.local:5000/mirror/openshift/graph-image:latest"))
+			Expect(graphDataImage).To(Equal("registry.airgapped.local:5000/openshift/graph-image:latest"))
 
 			releases, _, _ := unstructured.NestedString(us.Object, "spec", "releases")
-			Expect(releases).To(Equal("registry.airgapped.local:5000/mirror/openshift/release-images"))
+			Expect(releases).To(Equal("registry.airgapped.local:5000/openshift/release-images"))
 
 			replicas, _, _ := unstructured.NestedInt64(us.Object, "spec", "replicas")
 			Expect(replicas).To(Equal(int64(2)))
