@@ -237,6 +237,12 @@ spec:
                     description: Default ImageSetConfiguration YAML for auto-imported
                       bundles
                     type: string
+                  graphDataImage:
+                    description: |-
+                      GraphDataImage overrides the auto-constructed Cincinnati graph-data image in the UpdateService CR.
+                      Set this to the intermediate registry path (e.g. <connectedQuay>/openshift/graph-image:latest)
+                      so that the cluster IDMS rewrites the pull to the active mirror registry transparently.
+                    type: string
                   importPath:
                     description: Filesystem path for physical media import (e.g. /mnt/physical-media)
                     type: string
