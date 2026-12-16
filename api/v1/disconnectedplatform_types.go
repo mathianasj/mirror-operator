@@ -608,6 +608,11 @@ type AirgappedConfig struct {
 	// Cosign public key secret for verifying bundle signatures during auto-import
 	// +optional
 	VerifyPublicKey *corev1.LocalObjectReference `json:"verifyPublicKey,omitempty"`
+	// GraphDataImage overrides the auto-constructed Cincinnati graph-data image in the UpdateService CR.
+	// Set this to the intermediate registry path (e.g. <connectedQuay>/openshift/graph-image:latest)
+	// so that the cluster IDMS rewrites the pull to the active mirror registry transparently.
+	// +optional
+	GraphDataImage string `json:"graphDataImage,omitempty"`
 }
 
 type AirgappedRHTASConfig struct {

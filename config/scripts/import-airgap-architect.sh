@@ -1989,6 +1989,36 @@ setup_bootstrap_manifests() {
     local ca_cert_path
     ca_cert_path=$(_host_path "$(python3 -c "import sys,json; print(json.load(open('${config_file}')).get('caCertPath',''))" 2>/dev/null || true)")
 
+    # Extract intermediate registry image URLs from the bundled imageset-config.yaml.
+    # The collection pipeline pushes rhcos-server and graph-image to the connected-side
+    # Quay (the "intermediate registry"). oc-mirror records those URLs as IDMS sources
+    # so the airgapped cluster can rewrite pulls to whatever mirror is active.
+    # Setting these as explicit overrides in the bootstrap CR ensures the operator uses
+    # the IDMS-rewritable source URL instead of constructing a mirror-specific path.
+    local rhcos_image_url=""
+    local graph_image_url=""
+    if [ -f "${SCRIPT_DIR}/imageset-config.yaml" ]; then
+        rhcos_image_url=$(python3 -c "
+import yaml, sys
+try:
+    cfg = yaml.safe_load(open('${SCRIPT_DIR}/imageset-config.yaml'))
+    for img in (cfg.get('mirror') or {}).get('additionalImages') or []:
+        name = img.get('name', '')
+        if '/rhcos-server:' in name:
+            print(name)
+            break
+except Exception:
+    pass
+" 2>/dev/null || true)
+        # Derive graph-image URL from the same intermediate registry base
+        if [ -n "${rhcos_image_url}" ]; then
+            local intermediate_base="${rhcos_image_url%/rhcos-server:*}"
+            graph_image_url="${intermediate_base}/openshift/graph-image:latest"
+        fi
+    fi
+    log "RHCOS server image:  ${rhcos_image_url:-<not found in imageset-config>}"
+    log "Graph-data image:    ${graph_image_url:-<derived from rhcos base>}"
+
     # IDMS/ITMS/CatalogSource paths from mirror-registry-config
     local idms_path itms_path catalog_paths
     idms_path=$(_host_path "$(python3 -c "import sys,json; print(json.load(open('${config_file}')).get('idmsPath',''))" 2>/dev/null || true)")
@@ -2122,8 +2152,22 @@ YAML
         cat >> "${manifest_dir}/99-disconnectedplatform.yaml" <<YAML
         versions:
         - openshiftVersion: "${ocp_minor}"
-          rhcosImage: "${registry_fqdn}/mirror/rhcos-server:${ocp_minor}"
 YAML
+    fi
+    # Set rhcosImage to the intermediate registry path so the cluster IDMS rewrites
+    # pulls to the active mirror (bastion or in-cluster Quay) transparently.
+    if [ -n "${rhcos_image_url}" ]; then
+        cat >> "${manifest_dir}/99-disconnectedplatform.yaml" <<YAML
+        rhcosImage: "${rhcos_image_url}"
+YAML
+        log "Set hostInventory.rhcosImage: ${rhcos_image_url}"
+    fi
+    # Set graphDataImage to the intermediate registry path for the OSUS Cincinnati graph.
+    if [ -n "${graph_image_url}" ]; then
+        cat >> "${manifest_dir}/99-disconnectedplatform.yaml" <<YAML
+    graphDataImage: "${graph_image_url}"
+YAML
+        log "Set airgapped.graphDataImage: ${graph_image_url}"
     fi
     cat >> "${manifest_dir}/99-disconnectedplatform.yaml" <<YAML
   architect:

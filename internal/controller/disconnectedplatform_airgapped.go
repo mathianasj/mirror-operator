@@ -31,6 +31,19 @@ func (r *DisconnectedPlatformReconciler) reconcileAirgapped(ctx context.Context,
 	logger := log.FromContext(ctx)
 	logger.Info("Reconciling airgapped mode")
 
+	// Copy the cluster install pull secret to the operator namespace so workloads
+	// (rhcos-server, ACM) can authenticate to the bastion mirror registry.
+	// openshift-config/pull-secret is populated during cluster installation and
+	// already contains credentials for the bastion mirror registry.
+	if err := r.ensurePullSecret(ctx, "pull-secret", "openshift-config"); err != nil {
+		if apierrors.IsNotFound(err) {
+			logger.V(1).Info("openshift-config/pull-secret not yet available, skipping copy")
+		} else {
+			logger.Error(err, "failed to ensure pull-secret in operator namespace")
+			needsRequeue = true
+		}
+	}
+
 	// ACM must be installed first — its policies typically configure storage
 	// classes and other infrastructure that Quay and other components depend on.
 	if platform.Spec.Airgapped.ACM != nil && platform.Spec.Airgapped.ACM.Enabled {
@@ -164,7 +177,13 @@ func (r *DisconnectedPlatformReconciler) reconcileAirgappedQuay(ctx context.Cont
 
 		if hostname != "" {
 			newRegistry := hostname + "/" + orgName
-			if platform.Spec.Airgapped.MirrorRegistry != newRegistry {
+			currentRegistry := platform.Spec.Airgapped.MirrorRegistry
+			// Only set MirrorRegistry to the managed Quay URL if it is currently empty
+			// or already points at this Quay hostname. Never overwrite a user-specified
+			// external registry — the in-cluster Quay is a future import destination,
+			// not the bootstrap source.
+			alreadyManaged := currentRegistry == "" || strings.HasPrefix(currentRegistry, hostname)
+			if alreadyManaged && currentRegistry != newRegistry {
 				latest := &mirrorv1.DisconnectedPlatform{}
 				if err := r.Get(ctx, client.ObjectKeyFromObject(platform), latest); err != nil {
 					return fmt.Errorf("failed to refetch platform for mirrorRegistry update: %w", err)
@@ -717,8 +736,13 @@ func (r *DisconnectedPlatformReconciler) ensureAirgappedUpdateService(ctx contex
 		orgName = platform.Spec.Airgapped.Quay.OrganizationName
 	}
 
-	// In airgapped mode, graph image must come from the airgapped registry
+	// In airgapped mode, graph image must come from the airgapped registry.
+	// Use the explicit override when set (should reference the intermediate/connected
+	// registry path so the cluster IDMS rewrites it to the active mirror).
 	graphDataImage := registryHost + "/" + orgName + "/openshift/graph-image:latest"
+	if platform.Spec.Airgapped.GraphDataImage != "" {
+		graphDataImage = platform.Spec.Airgapped.GraphDataImage
+	}
 	releases := registryHost + "/" + orgName + "/openshift/release-images"
 
 	us := &unstructured.Unstructured{}
