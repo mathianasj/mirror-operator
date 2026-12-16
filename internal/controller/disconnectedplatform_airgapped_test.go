@@ -226,10 +226,10 @@ var _ = Describe("DisconnectedPlatform Airgapped", func() {
 			Expect(err).NotTo(HaveOccurred())
 
 			graphImage, _, _ := unstructured.NestedString(us.Object, "spec", "graphDataImage")
-			Expect(graphImage).To(Equal("quay.airgap.local/mirror/openshift/graph-image:latest"))
+			Expect(graphImage).To(Equal("quay.airgap.local/openshift/graph-image:latest"))
 
 			releases, _, _ := unstructured.NestedString(us.Object, "spec", "releases")
-			Expect(releases).To(Equal("quay.airgap.local/mirror/openshift/release-images"))
+			Expect(releases).To(Equal("quay.airgap.local/openshift/release-images"))
 		})
 
 		It("uses custom organization name when configured", func() {
@@ -262,7 +262,8 @@ var _ = Describe("DisconnectedPlatform Airgapped", func() {
 			Expect(err).NotTo(HaveOccurred())
 
 			graphImage, _, _ := unstructured.NestedString(us.Object, "spec", "graphDataImage")
-			Expect(graphImage).To(ContainSubstring("/myorg/"))
+			// org prefix is not used for standard OCP content paths — registry host only
+			Expect(graphImage).To(Equal("quay.airgap.local/openshift/graph-image:latest"))
 		})
 
 		It("returns nil when mirror registry is empty", func() {
@@ -3448,7 +3449,7 @@ var _ = Describe("DisconnectedPlatform Airgapped", func() {
 			})
 			Expect(r.Get(ctx, client.ObjectKey{Name: "update-service-oc-mirror", Namespace: "openshift-update-service"}, updated)).To(Succeed())
 			graphImage, _, _ := unstructured.NestedString(updated.Object, "spec", "graphDataImage")
-			Expect(graphImage).To(Equal("quay.airgap.local/mirror/openshift/graph-image:latest"))
+			Expect(graphImage).To(Equal("quay.airgap.local/openshift/graph-image:latest"))
 		})
 	})
 

@@ -512,10 +512,10 @@ var _ = Describe("Infrastructure Cross-Operator Integration", func() {
 			Expect(err).NotTo(HaveOccurred())
 
 			graphImage, _, _ := unstructured.NestedString(us.Object, "spec", "graphDataImage")
-			Expect(graphImage).To(Equal("registry.airgap.local:8443/mirror/openshift/graph-image:latest"))
+			Expect(graphImage).To(Equal("registry.airgap.local:8443/openshift/graph-image:latest"))
 
 			releases, _, _ := unstructured.NestedString(us.Object, "spec", "releases")
-			Expect(releases).To(Equal("registry.airgap.local:8443/mirror/openshift/release-images"))
+			Expect(releases).To(Equal("registry.airgap.local:8443/openshift/release-images"))
 
 			replicas, _, _ := unstructured.NestedInt64(us.Object, "spec", "replicas")
 			Expect(replicas).To(Equal(int64(2)))
@@ -590,7 +590,8 @@ var _ = Describe("Infrastructure Cross-Operator Integration", func() {
 			Expect(err).NotTo(HaveOccurred())
 
 			graphImage, _, _ := unstructured.NestedString(us.Object, "spec", "graphDataImage")
-			Expect(graphImage).To(ContainSubstring("/myorg/"))
+			// org prefix is not used for standard OCP content paths — registry host only
+			Expect(graphImage).To(Equal("registry.example.com/openshift/graph-image:latest"))
 		})
 	})
 

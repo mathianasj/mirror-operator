@@ -134,6 +134,11 @@ func (r *DisconnectedPlatformReconciler) reconcileAirgapped(ctx context.Context,
 		needsRequeue = true
 	}
 
+	if err := r.ensureAirgappedImageConfig(ctx); err != nil {
+		logger.Error(err, "failed to ensure airgapped image config CA trust")
+		needsRequeue = true
+	}
+
 	if r.TektonAvailable {
 		if err := r.reconcileImportPipelineTemplate(ctx, platform); err != nil {
 			logger.Error(err, "failed to reconcile import pipeline template")
@@ -731,19 +736,15 @@ func (r *DisconnectedPlatformReconciler) ensureAirgappedUpdateService(ctx contex
 		registryHost = mirrorRegistry[:idx]
 	}
 
-	orgName := "mirror"
-	if platform.Spec.Airgapped.Quay != nil && platform.Spec.Airgapped.Quay.OrganizationName != "" {
-		orgName = platform.Spec.Airgapped.Quay.OrganizationName
-	}
-
-	// In airgapped mode, graph image must come from the airgapped registry.
-	// Use the explicit override when set (should reference the intermediate/connected
-	// registry path so the cluster IDMS rewrites it to the active mirror).
-	graphDataImage := registryHost + "/" + orgName + "/openshift/graph-image:latest"
+	// oc-mirror stores OCP release images and the Cincinnati graph-image at
+	// <host>/openshift/... without the org prefix, regardless of which registry
+	// is used as the destination. Only custom content (e.g. rhcos-server) pushed
+	// via the intermediate registry carries the org prefix.
+	graphDataImage := registryHost + "/openshift/graph-image:latest"
 	if platform.Spec.Airgapped.GraphDataImage != "" {
 		graphDataImage = platform.Spec.Airgapped.GraphDataImage
 	}
-	releases := registryHost + "/" + orgName + "/openshift/release-images"
+	releases := registryHost + "/openshift/release-images"
 
 	us := &unstructured.Unstructured{}
 	us.SetGroupVersionKind(schema.GroupVersionKind{
@@ -789,6 +790,60 @@ func (r *DisconnectedPlatformReconciler) ensureAirgappedUpdateService(ctx contex
 	}
 	logger.Info("Created airgapped UpdateService CR", "graphDataImage", graphDataImage, "releases", releases)
 	return nil
+}
+
+// ensureAirgappedImageConfig sets the mirror registry CA on image.config.openshift.io/cluster
+// so that OSUS (and other components) can verify TLS connections to the bastion mirror registry.
+// It also ensures the ConfigMap has the "updateservice-registry" key that the OSUS operator
+// specifically looks for when injecting the CA into graph-builder pods.
+func (r *DisconnectedPlatformReconciler) ensureAirgappedImageConfig(ctx context.Context) error {
+	logger := log.FromContext(ctx)
+	const caConfigMapName = "mirror-registry-ca"
+	const caConfigMapNamespace = "openshift-config"
+
+	// Ensure "updateservice-registry" key exists in the CA ConfigMap (OSUS operator requirement).
+	cm := &corev1.ConfigMap{}
+	if err := r.Get(ctx, client.ObjectKey{Name: caConfigMapName, Namespace: caConfigMapNamespace}, cm); err != nil {
+		if apierrors.IsNotFound(err) {
+			logger.V(1).Info("mirror-registry-ca ConfigMap not yet present, skipping image config update")
+			return nil
+		}
+		return fmt.Errorf("getting mirror-registry-ca configmap: %w", err)
+	}
+
+	changed := false
+	if cm.Data == nil {
+		cm.Data = make(map[string]string)
+	}
+	if _, ok := cm.Data["updateservice-registry"]; !ok {
+		if ca, ok := cm.Data["ca-bundle.crt"]; ok {
+			cm.Data["updateservice-registry"] = ca
+			if err := r.Update(ctx, cm); err != nil {
+				return fmt.Errorf("adding updateservice-registry key to CA configmap: %w", err)
+			}
+			logger.Info("Added updateservice-registry key to mirror-registry-ca ConfigMap")
+			changed = true
+		}
+	}
+	_ = changed
+
+	// Set additionalTrustedCA on image.config.openshift.io/cluster.
+	imageConfig := &unstructured.Unstructured{}
+	imageConfig.SetGroupVersionKind(schema.GroupVersionKind{
+		Group: "config.openshift.io", Version: "v1", Kind: "Image",
+	})
+	if err := r.Get(ctx, client.ObjectKey{Name: "cluster"}, imageConfig); err != nil {
+		return fmt.Errorf("getting image.config.openshift.io/cluster: %w", err)
+	}
+	existing, _, _ := unstructured.NestedString(imageConfig.Object, "spec", "additionalTrustedCA", "name")
+	if existing == caConfigMapName {
+		return nil
+	}
+	if err := unstructured.SetNestedField(imageConfig.Object, caConfigMapName, "spec", "additionalTrustedCA", "name"); err != nil {
+		return err
+	}
+	logger.Info("Setting additionalTrustedCA on image.config.openshift.io/cluster", "configMap", caConfigMapName)
+	return r.Update(ctx, imageConfig)
 }
 
 // reconcileAirgappedACM installs the ACM operator via OLM and creates a MultiClusterHub CR.
