@@ -2133,7 +2133,7 @@ spec:
     importScanSchedule: '*/30 * * * *'
     mirrorRegistry: ${registry_fqdn}
     quay:
-      enabled: true
+      enabled: false
       organizationName: mirror
       storage:
         size: 500Gi
