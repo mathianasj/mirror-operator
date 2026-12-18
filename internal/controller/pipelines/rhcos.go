@@ -183,7 +183,8 @@ if echo "$PINNED_SUMS" | grep -qP '^[0-9a-f]{64}\s+'; then
   RHCOS_BASE="$PINNED_BASE"
 fi
 
-# Step 2: If not found, read the OCP release.txt to identify the pinned RHCOS build.
+# Step 2: If not found, read the OCP release.txt to identify the pinned RHCOS build
+# and try the machine-os build directory before falling back to latest/.
 if [ -z "$RHCOS_BASE" ]; then
   RELEASE_TXT_URL="https://mirror.openshift.com/pub/openshift-v4/clients/ocp/${OC_VERSION}/release.txt"
   RELEASE_TXT=$(curl -sL -f --max-time 15 "${RELEASE_TXT_URL}" 2>/dev/null)
@@ -191,46 +192,53 @@ if [ -z "$RHCOS_BASE" ]; then
     MACHINE_OS_BUILD=$(echo "$RELEASE_TXT" | grep -oP 'machine-os\s+\K[\d\.\-]+' | head -1)
     if [ -n "$MACHINE_OS_BUILD" ]; then
       echo "OCP ${OC_VERSION} pins machine-os build: ${MACHINE_OS_BUILD}"
+      # Try the pinned machine-os build directory on the mirror
+      MACHINE_OS_BASE="https://mirror.openshift.com/pub/openshift-v4/dependencies/rhcos/${RHCOS_VERSION}/${MACHINE_OS_BUILD}"
+      MACHINE_OS_SUMS=$(curl -sL --max-time 10 "${MACHINE_OS_BASE}/sha256sum.txt" 2>/dev/null)
+      if echo "$MACHINE_OS_SUMS" | grep -qP '^[0-9a-f]{64}\s+'; then
+        echo "Using machine-os pinned RHCOS directory: ${MACHINE_OS_BUILD}"
+        RHCOS_BASE="$MACHINE_OS_BASE"
+      fi
     fi
   fi
-  echo "No pinned RHCOS directory found for ${OC_VERSION}, falling back to latest/ channel"
-  RHCOS_BASE="https://mirror.openshift.com/pub/openshift-v4/dependencies/rhcos/${RHCOS_VERSION}/latest"
+  if [ -z "$RHCOS_BASE" ]; then
+    echo "No pinned RHCOS directory found for ${OC_VERSION}, falling back to latest/ channel"
+    RHCOS_BASE="https://mirror.openshift.com/pub/openshift-v4/dependencies/rhcos/${RHCOS_VERSION}/latest"
+  fi
 fi
 
-echo "Downloading RHCOS live ISO for version $RHCOS_VERSION..."
-if ! curl -L -f "${RHCOS_BASE}/rhcos-live.x86_64.iso" \
-  -o "$RHCOS_DIR/rhcos-live.x86_64.iso" 2>/dev/null; then
-  echo "Unversioned filename not found, discovering versioned filename from rhcos-id.txt..."
-  # rhcos-id.txt contains a version token like "418.94.202501221327-0".
-  # The mirror returns HTTP 200 with HTML for missing paths, so validate
-  # the content looks like a version string (digits, dots, hyphens only).
-  RHCOS_FULL_VERSION=$(curl -sL --max-time 10 "${RHCOS_BASE}/rhcos-id.txt" 2>/dev/null | tr -d '[:space:]')
-  if ! echo "$RHCOS_FULL_VERSION" | grep -qP '^\d+[\d.\-]+$'; then
-    RHCOS_FULL_VERSION=""
-  fi
-  if [ -z "$RHCOS_FULL_VERSION" ]; then
-    echo "ERROR: Could not determine RHCOS version from ${RHCOS_BASE}/rhcos-id.txt"
-    exit 1
-  fi
-  echo "Discovered RHCOS version: $RHCOS_FULL_VERSION"
-  curl -L -f "${RHCOS_BASE}/rhcos-${RHCOS_FULL_VERSION}-x86_64-live.x86_64.iso" \
-    -o "$RHCOS_DIR/rhcos-live.x86_64.iso"
+# Discover actual filenames from sha256sum.txt — the naming convention changed
+# in 4.20 (rhcos-live-iso.x86_64.iso instead of rhcos-live.x86_64.iso, versioned
+# form uses OCP version not rhcos-id.txt version). Parse the checksum file to find
+# the ISO and rootFS regardless of which naming scheme the mirror uses.
+echo "Discovering RHCOS filenames from sha256sum.txt..."
+SUMS=$(curl -sL --max-time 15 "${RHCOS_BASE}/sha256sum.txt" 2>/dev/null)
+if ! echo "$SUMS" | grep -qP '^[0-9a-f]{64}\s+'; then
+  echo "ERROR: Could not fetch sha256sum.txt from ${RHCOS_BASE}"
+  exit 1
 fi
 
-echo "Downloading RHCOS rootFS for version $RHCOS_VERSION..."
-if ! curl -L -f "${RHCOS_BASE}/rhcos-live-rootfs.x86_64.img" \
-  -o "$RHCOS_DIR/rhcos-live-rootfs.x86_64.img" 2>/dev/null; then
-  echo "Unversioned filename not found, discovering versioned filename from rhcos-id.txt..."
-  if [ -z "$RHCOS_FULL_VERSION" ]; then
-    RHCOS_FULL_VERSION=$(curl -sL -f "${RHCOS_BASE}/rhcos-id.txt" 2>/dev/null | tr -d '[:space:]')
-  fi
-  if [ -z "$RHCOS_FULL_VERSION" ]; then
-    echo "ERROR: Could not determine RHCOS version from ${RHCOS_BASE}/rhcos-id.txt"
-    exit 1
-  fi
-  curl -L -f "${RHCOS_BASE}/rhcos-${RHCOS_FULL_VERSION}-x86_64-live-rootfs.x86_64.img" \
-    -o "$RHCOS_DIR/rhcos-live-rootfs.x86_64.img"
+# Match the live ISO: ends in .iso and contains "live" (not installer/initramfs/kernel)
+ISO_FILENAME=$(echo "$SUMS" | grep -oP '\S+' | grep -E '\.iso$' | \
+  grep -v 'installer\|initramfs\|kernel' | grep 'live' | head -1)
+# Match the rootFS: ends in .img and contains "rootfs"
+ROOTFS_FILENAME=$(echo "$SUMS" | grep -oP '\S+' | grep -E '\.img$' | \
+  grep 'rootfs' | grep -v 'installer' | head -1)
+
+if [ -z "$ISO_FILENAME" ]; then
+  echo "ERROR: Could not find live ISO filename in sha256sum.txt"
+  exit 1
 fi
+if [ -z "$ROOTFS_FILENAME" ]; then
+  echo "ERROR: Could not find rootFS filename in sha256sum.txt"
+  exit 1
+fi
+
+echo "Downloading RHCOS live ISO: $ISO_FILENAME"
+curl -L -f "${RHCOS_BASE}/${ISO_FILENAME}" -o "$RHCOS_DIR/rhcos-live.x86_64.iso"
+
+echo "Downloading RHCOS rootFS: $ROOTFS_FILENAME"
+curl -L -f "${RHCOS_BASE}/${ROOTFS_FILENAME}" -o "$RHCOS_DIR/rhcos-live-rootfs.x86_64.img"
 
 echo "RHCOS downloads:"
 ls -lh "$RHCOS_DIR/"

@@ -210,11 +210,17 @@ func TestRegistryExistsCheckSnippet_AuthLookup(t *testing.T) {
 func TestDownloadRHCOSScript_UsesCorrectFilenames(t *testing.T) {
 	script := downloadRHCOSScript()
 
-	if strings.Contains(script, "rhcos-live-iso.x86_64.iso") {
-		t.Error("script uses wrong ISO filename 'rhcos-live-iso.x86_64.iso'; should be 'rhcos-live.x86_64.iso'")
+	// Script now discovers filenames from sha256sum.txt so it handles both
+	// 4.18-style (rhcos-live.x86_64.iso) and 4.20-style (rhcos-live-iso.x86_64.iso)
+	// naming conventions without hardcoding either.
+	if !strings.Contains(script, "sha256sum.txt") {
+		t.Error("script should discover ISO filename from sha256sum.txt")
 	}
-	if !strings.Contains(script, "rhcos-live.x86_64.iso") {
-		t.Error("script does not try unversioned filename 'rhcos-live.x86_64.iso'")
+	if !strings.Contains(script, `grep 'live'`) {
+		t.Error("script should grep for 'live' ISO in sha256sum.txt")
+	}
+	if !strings.Contains(script, `grep 'rootfs'`) {
+		t.Error("script should grep for rootFS image in sha256sum.txt")
 	}
 	if strings.Contains(script, `${RHCOS_VERSION}.0-x86_64-live-iso`) {
 		t.Error("script still uses hardcoded .0 patch version fallback")
@@ -224,8 +230,9 @@ func TestDownloadRHCOSScript_UsesCorrectFilenames(t *testing.T) {
 func TestDownloadRHCOSScript_DiscoverVersionedFilename(t *testing.T) {
 	script := downloadRHCOSScript()
 
-	if !strings.Contains(script, "rhcos-id.txt") {
-		t.Error("script should use rhcos-id.txt for versioned filename discovery")
+	// Filename discovery is now done via sha256sum.txt, not rhcos-id.txt
+	if !strings.Contains(script, "sha256sum.txt") {
+		t.Error("script should use sha256sum.txt for filename discovery")
 	}
 }
 
