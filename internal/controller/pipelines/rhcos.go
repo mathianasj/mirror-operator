@@ -183,7 +183,8 @@ if echo "$PINNED_SUMS" | grep -qP '^[0-9a-f]{64}\s+'; then
   RHCOS_BASE="$PINNED_BASE"
 fi
 
-# Step 2: If not found, read the OCP release.txt to identify the pinned RHCOS build.
+# Step 2: If not found, read the OCP release.txt to identify the pinned RHCOS build
+# and try the machine-os build directory before falling back to latest/.
 if [ -z "$RHCOS_BASE" ]; then
   RELEASE_TXT_URL="https://mirror.openshift.com/pub/openshift-v4/clients/ocp/${OC_VERSION}/release.txt"
   RELEASE_TXT=$(curl -sL -f --max-time 15 "${RELEASE_TXT_URL}" 2>/dev/null)
@@ -191,10 +192,19 @@ if [ -z "$RHCOS_BASE" ]; then
     MACHINE_OS_BUILD=$(echo "$RELEASE_TXT" | grep -oP 'machine-os\s+\K[\d\.\-]+' | head -1)
     if [ -n "$MACHINE_OS_BUILD" ]; then
       echo "OCP ${OC_VERSION} pins machine-os build: ${MACHINE_OS_BUILD}"
+      # Try the pinned machine-os build directory on the mirror
+      MACHINE_OS_BASE="https://mirror.openshift.com/pub/openshift-v4/dependencies/rhcos/${RHCOS_VERSION}/${MACHINE_OS_BUILD}"
+      MACHINE_OS_SUMS=$(curl -sL --max-time 10 "${MACHINE_OS_BASE}/sha256sum.txt" 2>/dev/null)
+      if echo "$MACHINE_OS_SUMS" | grep -qP '^[0-9a-f]{64}\s+'; then
+        echo "Using machine-os pinned RHCOS directory: ${MACHINE_OS_BUILD}"
+        RHCOS_BASE="$MACHINE_OS_BASE"
+      fi
     fi
   fi
-  echo "No pinned RHCOS directory found for ${OC_VERSION}, falling back to latest/ channel"
-  RHCOS_BASE="https://mirror.openshift.com/pub/openshift-v4/dependencies/rhcos/${RHCOS_VERSION}/latest"
+  if [ -z "$RHCOS_BASE" ]; then
+    echo "No pinned RHCOS directory found for ${OC_VERSION}, falling back to latest/ channel"
+    RHCOS_BASE="https://mirror.openshift.com/pub/openshift-v4/dependencies/rhcos/${RHCOS_VERSION}/latest"
+  fi
 fi
 
 echo "Downloading RHCOS live ISO for version $RHCOS_VERSION..."
